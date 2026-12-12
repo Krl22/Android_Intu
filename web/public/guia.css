@@ -97,6 +97,11 @@ fieldset.field { border: 0; padding: 0; margin: 0; }
 .location-status { font-size: 15px; font-weight: 600; }
 .location-status.ok { color: var(--teal-dark); }
 .location-status.error { color: var(--error); }
+/* Mapa del formulario de negocios: su propio contexto para que Leaflet no tape la barra superior. */
+.location-map { position: relative; z-index: 0; height: 260px; margin-top: 6px; border-radius: 14px; overflow: hidden;
+  border: 1px solid var(--line); background: var(--teal-soft); }
+.map-pin { background: none; border: 0; }
+.map-pin svg { width: 36px; height: 44px; filter: drop-shadow(0 3px 4px rgba(16,24,40,.35)); }
 .form-error { color: var(--error); font-weight: 600; min-height: 1px; }
 .hp { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
 .benefits { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); margin: 28px 0; }
