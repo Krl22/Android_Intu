@@ -15,6 +15,14 @@
       },
       "oauth_client": [
         {
+          "client_id": "882060234231-bs18tqjhsflbh98f50mb39jv04c5m9op.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.intu.taxi",
+            "certificate_hash": "463892d8ac6aa205eae020d3aaedd3c233300681"
+          }
+        },
+        {
           "client_id": "882060234231-bts98ggd9nh966hbrq5v5suf8as10o3h.apps.googleusercontent.com",
           "client_type": 1,
           "android_info": {
@@ -44,6 +52,14 @@
           "android_info": {
             "package_name": "com.intu.taxi",
             "certificate_hash": "5a2038d05aeaf7fb3426f08c867706a98e564c1b"
+          }
+        },
+        {
+          "client_id": "882060234231-rq9a2i54cmsejrgmqii0ekmsh7cjiim0.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.intu.taxi",
+            "certificate_hash": "d16ec9c62a49c07947e0cb35883148d95f8950e3"
           }
         },
         {
