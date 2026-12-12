@@ -1,6 +1,7 @@
 package com.intu.taxi.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -33,9 +34,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.intu.taxi.repositories.SupportChatAdmin
+import com.intu.taxi.repositories.SupportChatPersonUsage
 import com.intu.taxi.repositories.SupportChatRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -108,10 +112,26 @@ internal fun ColumnScope.AdminSupportChatSection(reloadKey: Int) {
             .padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("Mostrar a los usuarios", style = MaterialTheme.typography.titleMedium)
-                Text(if (current.enabled) "Activado" else "Desactivado: nadie ve la opción",
-                    style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                Text(when {
+                    !current.enabled -> "Desactivado: nadie ve la opción"
+                    current.adminsOnly -> "Activado solo para administradores"
+                    else -> "Activado para todos"
+                }, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
             }
             Switch(checked = current.enabled, onCheckedChange = null, enabled = !busy)
+        }
+        HorizontalDivider(color = colors.outlineVariant)
+        Row(Modifier.fillMaxWidth().testTag("admin-support-chat-admins-only")
+            .toggleable(value = current.adminsOnly, enabled = !busy, role = Role.Switch,
+                onValueChange = { save(JSONObject().put("admins_only", it)) })
+            .padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Solo administradores", style = MaterialTheme.typography.titleMedium)
+                Text(if (current.adminsOnly) "Solo los admins lo ven y lo usan; la web queda apagada"
+                    else "Pasajeros y conductores también lo ven",
+                    style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+            }
+            Switch(checked = current.adminsOnly, onCheckedChange = null, enabled = !busy)
         }
         HorizontalDivider(color = colors.outlineVariant)
         Row(Modifier.fillMaxWidth().testTag("admin-support-chat-web")
@@ -123,6 +143,7 @@ internal fun ColumnScope.AdminSupportChatSection(reloadKey: Int) {
                 Text(when {
                     !current.webEnabled -> "Desactivado: la web no muestra el chat"
                     !current.enabled -> "Se mostrará cuando prendas el asistente"
+                    current.adminsOnly -> "Se mostrará cuando quites «Solo administradores»"
                     else -> "Activado: botón «¿Dudas?» en viajaconintu.pages.dev"
                 }, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
             }
@@ -135,6 +156,7 @@ internal fun ColumnScope.AdminSupportChatSection(reloadKey: Int) {
         " · costo estimado US$ ${String.format(Locale.US, "%.2f", current.estimatedCostUsd30d)}. " +
         "Se cobra en tu saldo de la API de Anthropic, no en la suscripción de Claude.",
         style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+    SupportChatPeopleCard(current.peopleUsage30d)
     OutlinedTextField(value = limit, onValueChange = { limit = it.filter(Char::isDigit).take(3) }, enabled = !busy,
         label = { Text("Preguntas por persona cada 24 horas") }, singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
@@ -162,3 +184,46 @@ internal fun ColumnScope.AdminSupportChatSection(reloadKey: Int) {
     }) { Text(if (busy) "Guardando…" else "Guardar texto y límites") }
     error?.let { Text(it, color = colors.error) }
 }
+
+/** Quién usó el asistente en los últimos 30 días (cuentas de la app; la web solo cuenta en el total). */
+@Composable
+private fun SupportChatPeopleCard(people: List<SupportChatPersonUsage>) {
+    val colors = MaterialTheme.colorScheme
+    Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = colors.surface),
+        border = BorderStroke(1.dp, colors.outlineVariant), modifier = Modifier.fillMaxWidth().testTag("admin-support-people")) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Uso por persona · 30 días", style = MaterialTheme.typography.titleMedium)
+            if (people.isEmpty()) {
+                Text("Nadie lo ha usado todavía.", style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+            }
+            people.forEachIndexed { index, person ->
+                if (index > 0) HorizontalDivider(color = colors.outlineVariant)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(person.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                            if (person.isAdmin) Text("Admin", style = MaterialTheme.typography.labelSmall, color = colors.onPrimaryContainer,
+                                modifier = Modifier.background(colors.primaryContainer, RoundedCornerShape(50)).padding(horizontal = 8.dp, vertical = 2.dp))
+                        }
+                        Text("Última vez: ${formatLimaShort(person.lastAt)}" +
+                            (if (person.failed > 0) " · ${person.failed} sin respuesta" else ""),
+                            style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                    }
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(if (person.questions == 1) "1 pregunta" else "${person.questions} preguntas",
+                            style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                        Text("US$ ${String.format(Locale.US, "%.2f", person.estimatedCostUsd)}",
+                            style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun formatLimaShort(timestamp: String): String = runCatching {
+    java.time.OffsetDateTime.parse(timestamp).atZoneSameInstant(java.time.ZoneId.of("America/Lima"))
+        .format(java.time.format.DateTimeFormatter.ofPattern("dd/MM HH:mm"))
+}.getOrDefault("—")

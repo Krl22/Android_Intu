@@ -66,7 +66,7 @@ App Android ── login ──► Firebase Auth (teléfono, Google, MFA)
 | `schedule_ride(scheduled_for, …, contact?)` / `my_scheduled_rides()` / `cancel_scheduled_ride(id)` | pasajero | Viajes en mototaxi programados de 20 min a 7 días antes (máx. 3). El cron `dispatch-scheduled-rides` los convierte en solicitud 10 min antes actuando como el pasajero |
 | `support_chat_status()` | ambos | Si el asistente de Ayuda está activo y cuántas preguntas quedan hoy |
 | `support_chat_begin()` / `support_chat_finish(usage_id, usage, failed?)` | Edge Function `support-chat` (con el token del usuario) | Reserva una pregunta del cupo diario y entrega el texto de ayuda; luego guarda los tokens usados |
-| `admin_get_support_chat()` / `admin_set_support_chat(settings)` | admin | Prender/apagar el asistente y su versión web, límites diarios, texto de ayuda y uso de 30 días |
+| `admin_get_support_chat()` / `admin_set_support_chat(settings)` | admin | Prender/apagar el asistente y su versión web, modo «solo administradores» (`admins_only`: solo cuentas de `private.admins` lo ven y usan, y la web queda apagada), límites diarios, texto de ayuda, uso de 30 días y uso por persona (`people_30d`) |
 | `support_chat_web_status()` | web | Si la página debe mostrar el chat (asistente y versión web prendidos) |
 | `support_chat_web_begin(secret, visitor)` / `support_chat_web_finish(secret, usage_id, usage, failed?)` | Edge Function `support-chat` en modo web | Igual que la app, para visitantes sin cuenta: exige la clave de la web (solo se guarda su hash) y limita por visitante (hash salado de la IP) y por total diario |
 

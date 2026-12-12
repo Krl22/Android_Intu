@@ -10,6 +10,17 @@ data class SupportTurn(val fromUser: Boolean, val text: String)
 
 data class SupportReply(val text: String, val remainingToday: Int)
 
+/** Uso del asistente de una cuenta en los últimos 30 días, para el panel admin. */
+data class SupportChatPersonUsage(
+    val userId: String,
+    val name: String,
+    val isAdmin: Boolean,
+    val questions: Int,
+    val failed: Int,
+    val estimatedCostUsd: Double,
+    val lastAt: String
+)
+
 data class SupportChatAdmin(
     val enabled: Boolean,
     val dailyLimitPerUser: Int,
@@ -22,7 +33,10 @@ data class SupportChatAdmin(
     val webEnabled: Boolean = false,
     val webDailyLimitPerVisitor: Int = 10,
     val webDailyTotal: Int = 300,
-    val webQuestions30d: Int = 0
+    val webQuestions30d: Int = 0,
+    // Solo administradores: el asistente se prueba con la clave del dueño antes de abrirlo a todos
+    val adminsOnly: Boolean = false,
+    val peopleUsage30d: List<SupportChatPersonUsage> = emptyList()
 )
 
 /** Precios de Claude Haiku 4.5 por millón de tokens (US$), para la estimación del admin. */
@@ -59,7 +73,26 @@ class SupportChatRepository {
             webEnabled = json.optBoolean("web_enabled"),
             webDailyLimitPerVisitor = json.optInt("web_daily_limit_per_visitor", 10),
             webDailyTotal = json.optInt("web_daily_total", 300),
-            webQuestions30d = usage.optInt("web_questions")
+            webQuestions30d = usage.optInt("web_questions"),
+            adminsOnly = json.optBoolean("admins_only"),
+            peopleUsage30d = parsePeople(json.optJSONArray("people_30d"))
         )
+    }
+
+    private fun parsePeople(array: JSONArray?): List<SupportChatPersonUsage> {
+        if (array == null) return emptyList()
+        return (0 until array.length()).mapNotNull { i ->
+            val person = array.optJSONObject(i) ?: return@mapNotNull null
+            SupportChatPersonUsage(
+                userId = person.str("user_id"),
+                name = person.str("name").ifBlank { "Cuenta sin nombre" },
+                isAdmin = person.optBoolean("is_admin"),
+                questions = person.optInt("questions"),
+                failed = person.optInt("failed"),
+                estimatedCostUsd = haikuCostUsd(person.optLong("input_tokens"), person.optLong("output_tokens"),
+                    person.optLong("cache_read_tokens"), person.optLong("cache_write_tokens")),
+                lastAt = person.str("last_at")
+            )
+        }
     }
 }
