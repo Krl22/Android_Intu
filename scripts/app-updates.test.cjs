@@ -55,6 +55,24 @@ test('version downloads remain fixed while the ordinary website downloads the cu
   assert.deepEqual(keys, ['releases/29/intu.apk', 'releases/29/intu.apk', 'intu.apk']);
 });
 
+test('1.41 or older (no firma=2) sees the reinstall notice before the new-key APK; scripts get the file', async () => {
+  const { onRequestGet } = await moduleFor('web/functions/descargar.js');
+  const env = { APK: { get: async key => ({ ...apk, body: 'apk', key }) } };
+  const browser = { headers: { accept: 'text/html,application/xhtml+xml,*/*;q=0.8' } };
+  const notice = await onRequestGet({ request: new Request('https://test/descargar?versionCode=43', browser), env });
+  assert.match(notice.headers.get('content-type'), /text\/html/);
+  const html = await notice.text();
+  assert.match(html, /Desinstala Intu/);
+  assert.match(html, /href="\/descargar\?versionCode=43&amp;firma=2"|href="\/descargar\?versionCode=43&firma=2"/);
+  for (const url of ['https://test/descargar?versionCode=43&firma=2', 'https://test/descargar?versionCode=42',
+    'https://test/descargar', 'https://test/descargar?versionCode=43&verify=x']) {
+    const response = await onRequestGet({ request: new Request(url, browser), env });
+    assert.equal(response.headers.get('content-type'), 'application/vnd.android.package-archive', url);
+  }
+  const script = await onRequestGet({ request: new Request('https://test/descargar?versionCode=43'), env });
+  assert.equal(script.headers.get('content-type'), 'application/vnd.android.package-archive');
+});
+
 test('invalid download version never reaches R2; Range still resumes the fixed APK', async () => {
   const { onRequestGet } = await moduleFor('web/functions/descargar.js');
   for (const code of ['0', '-1', '../x', '2147483648', '29.0']) {

@@ -15,6 +15,12 @@ $minimum = [regex]::Match($badging, "(?m)^(?:sdkVersion|minSdkVersion):'([0-9]+)
 if (!$package.Success -or !$minimum.Success -or $package.Groups[1].Value -ne 'com.intu.taxi') {
     throw 'APK inválido o de otra aplicación.'
 }
+# Los builds de prueba usan un token Mapbox de relleno: con él el mapa no carga.
+$resources = (& (Join-Path $buildTools.FullName 'aapt2.exe') dump resources $apk) -join "`n"
+$mapbox = [regex]::Match($resources, 'string/mapbox_access_token\s*\n\s*\([^)]*\) "(pk\.[^"]+)"')
+if (!$mapbox.Success -or $mapbox.Groups[1].Value -notmatch '^pk\.[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{10,}$') {
+    throw 'El APK no tiene un token real de Mapbox. Ponlo en local.properties y vuelve a compilar.'
+}
 $code = [int]$package.Groups[2].Value
 $name = $package.Groups[3].Value
 if ($code -lt 1) { throw 'versionCode inválido.' }
@@ -22,9 +28,15 @@ $current = Invoke-RestMethod -Uri 'https://viajaconintu.pages.dev/api/apk' -Head
 if ($current.updateAvailable -and $current.versionCode -ge $code) {
     throw 'Esta versión ya fue publicada. Incrementa versionCode antes de publicar otro binario.'
 }
-# The existing QA signing key remains the normal build key; never uninstall to update.
-& (Join-Path $buildTools.FullName 'apksigner.bat') verify $apk
+# Desde la 1.42 (código 43) los APK de la web se firman con la clave de ~/.gradle/intu-web (CN=Intu).
+# Publicar con otra clave obligaría a todos a desinstalar la app para actualizar.
+$webCertificateSha256 = 'c957673f8db976f5e999c5c0b654d0cc54203bb17be75492921976ddcb19d02c'
+$signers = (& (Join-Path $buildTools.FullName 'apksigner.bat') verify --print-certs $apk) -join "`n"
 if ($LASTEXITCODE -ne 0) { throw 'La firma del APK no es válida.' }
+$digests = @([regex]::Matches($signers, 'certificate SHA-256 digest: ([0-9a-f]{64})') | ForEach-Object { $_.Groups[1].Value })
+if ($digests.Count -ne 1 -or $digests[0] -ne $webCertificateSha256) {
+    throw 'El APK no está firmado con la clave web de Intu (~/.gradle/intu-web). No se publicará.'
+}
 $size = (Get-Item -LiteralPath $apk).Length
 $sha = (Get-FileHash -LiteralPath $apk -Algorithm SHA256).Hash.ToLowerInvariant()
 $manifestPath = Join-Path $taskRoot "build/published-apk-$code.json"

@@ -28,10 +28,22 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
-    // Clave de firma del APK que se descarga desde la web. Sus datos viven en ~/.gradle/gradle.properties
-    // (INTU_KEYSTORE_*), nunca en el repositorio. Sin ellos, el release sale sin firmar.
+    // Firmas: nunca en el repositorio.
+    // - APK de la web (debug): INTU_WEB_KEYSTORE_* en ~/.gradle/gradle.properties, clave en ~/.gradle/intu-web.
+    //   Desde la 1.42 (código 43) es la única clave válida para publicar; sin ella se usa la clave debug local
+    //   (sirve para probar, no para publicar: publish-apk.ps1 la rechaza).
+    // - AAB de Play (release): INTU_KEYSTORE_*, que pasa scripts/prepare-play-bundle.ps1.
+    val webKeystore = providers.gradleProperty("INTU_WEB_KEYSTORE_FILE").orNull
     val releaseKeystore = providers.gradleProperty("INTU_KEYSTORE_FILE").orNull
     signingConfigs {
+        if (webKeystore != null) {
+            create("web") {
+                storeFile = file(webKeystore)
+                storePassword = providers.gradleProperty("INTU_WEB_KEYSTORE_PASSWORD").get()
+                keyAlias = providers.gradleProperty("INTU_WEB_KEY_ALIAS").get()
+                keyPassword = providers.gradleProperty("INTU_WEB_KEY_PASSWORD").get()
+            }
+        }
         if (releaseKeystore != null) {
             create("release") {
                 storeFile = file(releaseKeystore)
@@ -46,6 +58,7 @@ android {
         debug {
             // APK de QA y de la web: se actualiza con la descarga propia de viajaconintu.pages.dev
             buildConfigField("boolean", "PLAY_STORE_BUILD", "false")
+            if (webKeystore != null) signingConfig = signingConfigs.getByName("web")
         }
         release {
             // AAB de Google Play: solo se actualiza por Play (sus políticas prohíben otra vía)

@@ -15,7 +15,7 @@ class AppUpdatesTest {
     @Test fun comparesIntegerCodesAndPinsDownloadToThePublishedVersion() {
         val parsed = parsePublishedRelease(metadata().put("downloadUrl", "https://example.test/unsafe.apk").toString(), "com.intu.taxi", 36)
         assertEquals(release, parsed)
-        assertEquals("https://viajaconintu.pages.dev/descargar?versionCode=30", parsed.downloadUrl)
+        assertEquals("https://viajaconintu.pages.dev/descargar?versionCode=30&firma=2", parsed.downloadUrl)
         val state = AppUpdateState(release = parsed, checked = true)
         assertNotNull(state.newerThan(29))
         assertNull(state.newerThan(30))
