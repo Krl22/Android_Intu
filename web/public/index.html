@@ -81,6 +81,12 @@
     .nav-links { display: flex; align-items: center; gap: 28px; }
     .nav-links a:not(.btn) { text-decoration: none; font-weight: 600; font-size: 15px; color: var(--muted); }
     .nav-links a:not(.btn):hover { color: var(--indigo); }
+    .nav-menu { display: flex; align-items: center; gap: 28px; }
+    .menu-toggle { display: none; width: 42px; height: 42px; border-radius: 12px; border: 1px solid var(--line);
+      background: var(--card); color: var(--indigo); cursor: pointer; align-items: center; justify-content: center; }
+    .menu-toggle svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
+    .menu-toggle .i-close, header.menu-open .menu-toggle .i-open { display: none; }
+    header.menu-open .menu-toggle .i-close { display: inline; }
 
     /* Botones */
     .btn {
@@ -248,8 +254,18 @@
       body.desktop .qr-card { display: grid; }
       .toast { left: -36px; }
     }
+    @media (max-width: 899px) {
+      .nav-links { gap: 10px; }
+      .menu-toggle { display: inline-flex; }
+      .nav-menu { display: none; position: absolute; top: 100%; left: 0; right: 0; flex-direction: column; align-items: stretch;
+        gap: 0; padding: 8px 20px 16px; background: var(--bg); border-bottom: 1px solid var(--line);
+        box-shadow: 0 18px 30px -18px rgba(16, 24, 40, .35); }
+      header.menu-open .nav-menu { display: flex; }
+      header.menu-open { border-bottom-color: var(--line); }
+      .nav-menu a:not(.btn) { padding: 14px 4px; font-size: 17px; border-bottom: 1px solid var(--line); }
+      .nav-menu a:last-child { border-bottom: 0; }
+    }
     @media (max-width: 719px) {
-      .nav-links a:not(.btn) { display: none; }
       .btn-download { width: 100%; }
       .cta { justify-items: stretch; }
       .toast { left: 12px; right: 12px; top: 36%; max-width: none; }
@@ -391,12 +407,18 @@
         <svg class="brand-mark" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="16" fill="#08817E"/><rect x="26" y="27" width="12" height="25" rx="6" fill="#fff"/><circle class="brand-dot" cx="32" cy="16" r="7" fill="#EFB11B"/></svg>intu
       </a>
       <nav class="nav-links" aria-label="Secciones">
-        <a href="#como-funciona">Cómo funciona</a>
-        <a href="#conductores">Conductores</a>
-        <a href="#zonas">Zonas</a>
-        <a href="/descubre">Descubre Satipo</a>
-        <a href="#instalar">Instalar</a>
+        <div class="nav-menu" id="nav-menu">
+          <a href="#como-funciona">Cómo funciona</a>
+          <a href="#conductores">Conductores</a>
+          <a href="#zonas">Zonas</a>
+          <a href="/descubre">Descubre Satipo</a>
+          <a href="/comercios">Para negocios</a>
+          <a href="#instalar">Instalar</a>
+        </div>
         <button class="btn btn-sm" type="button" data-testers>Descargar</button>
+        <button class="menu-toggle" type="button" aria-controls="nav-menu" aria-expanded="false" aria-label="Abrir menú">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path class="i-open" d="M4 7h16M4 12h16M4 17h16"/><path class="i-close" d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
       </nav>
     </div>
   </header>
@@ -717,6 +739,18 @@
     const onScroll = () => header.classList.toggle('scrolled', window.scrollY > 8);
     addEventListener('scroll', onScroll, { passive: true });
     onScroll();
+
+    // Menú de secciones en pantallas angostas
+    const menuToggle = header.querySelector('.menu-toggle');
+    const setMenu = open => {
+      header.classList.toggle('menu-open', open);
+      menuToggle.setAttribute('aria-expanded', String(open));
+      menuToggle.setAttribute('aria-label', open ? 'Cerrar menú' : 'Abrir menú');
+    };
+    menuToggle.addEventListener('click', () => setMenu(!header.classList.contains('menu-open')));
+    header.querySelectorAll('.nav-menu a').forEach(a => a.addEventListener('click', () => setMenu(false)));
+    addEventListener('keydown', e => { if (e.key === 'Escape') setMenu(false); });
+    document.addEventListener('click', e => { if (!header.contains(e.target)) setMenu(false); });
 
     // Aviso para iPhone y código QR en computadora
     const ua = navigator.userAgent;
