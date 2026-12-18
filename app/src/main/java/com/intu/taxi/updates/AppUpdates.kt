@@ -27,8 +27,9 @@ data class PublishedAppRelease(
     val fromPlay: Boolean = false,
 ) {
     // The server cannot supply an arbitrary download host or path.
-    // firma=2: this install already uses the web key introduced in 1.42, so the site skips the reinstall notice.
-    val downloadUrl: String get() = "$UPDATE_SITE/descargar?versionCode=$versionCode&firma=2"
+    // firma=3: this install is signed with the web key introduced in 1.43 (code 44), so the site skips the reinstall
+    // notice. 1.42 sends firma=2 (its key was lost) and 1.41 or older send nothing: both must reinstall once.
+    val downloadUrl: String get() = "$UPDATE_SITE/descargar?versionCode=$versionCode&firma=3"
 
     /** "Intu 1.37" o, si Play no da el nombre de la versión, "Nueva versión de Intu". */
     val title: String get() = if (versionName.isBlank()) "Nueva versión de Intu" else "Intu $versionName"

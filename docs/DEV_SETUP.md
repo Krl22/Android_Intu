@@ -5,7 +5,10 @@
 Crear `local.properties` en la raíz; está ignorado por Git:
 
 ```properties
-sdk.dir=C\:/Users/TU_USUARIO/AppData/Local/Android/Sdk
+# Linux (laptop actual, desde el 17-dic-2026)
+sdk.dir=/home/TU_USUARIO/Android/Sdk
+# Windows (PC anterior)
+# sdk.dir=C\:/Users/TU_USUARIO/AppData/Local/Android/Sdk
 MAPBOX_ACCESS_TOKEN=TU_TOKEN_PUBLICO_PK
 ```
 
@@ -13,7 +16,26 @@ Gradle lee el token desde propiedades de Gradle, el entorno o `local.properties`
 
 El repositorio Maven de Mapbox permite descargar los artefactos usados por este proyecto sin credenciales. Se comprobó HTTP 200 para los POM de la versión 11.16.4. La [guía oficial de instalación](https://docs.mapbox.com/android/maps/guides/install/) configura ese repositorio sin autenticación.
 
-## Java y Android Studio
+## Linux (laptop actual)
+
+Desde el 17 de diciembre de 2026 se desarrolla en una laptop Linux. El SDK está en `~/Android/Sdk` (cmdline-tools, platform-tools, `platforms/android-36`, `build-tools/35.0.0`) y `ANDROID_HOME` más `platform-tools` están en el `PATH` desde `~/.zshrc`. Gradle usa el JDK 21 del sistema. Las reglas udev de Android ya están instaladas.
+
+```bash
+./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug --console=plain
+node --test scripts/*.test.cjs web/test/*.mjs
+adb devices -l
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+Firmas (fuera del repositorio; respaldo en el disco externo y en un lugar fuera de la laptop):
+
+- **Clave web/debug** `~/.gradle/intu-web/intu-web.p12` (alias `intu-web`, `CN=Intu`). Gradle la usa en todos los builds debug cuando `~/.gradle/gradle.properties` define `INTU_WEB_KEYSTORE_*`, así que la instalación local y el APK de la web tienen la misma firma. SHA-1 `BD:B6:73:22:1D:CF:8F:97:F7:B0:BF:C3:60:2D:45:64:6A:79:0C:62`, SHA-256 `A4:A1:44:FE:C7:8C:47:29:5D:50:31:22:F7:13:86:17:DE:DA:F6:DA:AE:E6:3D:A4:E3:EC:4E:1B:36:5F:B8:E5`. Ambas deben estar registradas en Firebase (`com.intu.taxi`) para el login por teléfono y con Google.
+- **Clave de subida a Play** `~/.gradle/intu-play/upload-key.p12` (alias `intu-play-upload`) con su `upload-key.json`; `scripts/prepare-play-bundle.sh` compila y verifica el AAB. No va en Firebase: Play vuelve a firmar con la clave de firma de la app, que guarda Google.
+- La clave web de la 1.42 (SHA-256 `c957673f…`) y la clave de subida anterior se perdieron con la PC de Windows. Desde la 1.43 (código 44) se usan las nuevas; las instalaciones 1.42 o anteriores del APK web deben desinstalar una vez.
+
+Publicar el APK web: `scripts/publish-apk.sh app/build/outputs/apk/debug/app-debug.apk` (requiere `npx wrangler login`).
+
+## Java y Android Studio (PC Windows anterior)
 
 Android Studio usa `GRADLE_LOCAL_JAVA_HOME`, definido por `java.home` en `.gradle/config.properties`. En esta PC se preparó un JDK Temurin 17 dentro de `.gradle/jdks/`, con SHA-256 verificado contra la publicación de Adoptium. El runtime y la configuración son locales y están ignorados por Git.
 

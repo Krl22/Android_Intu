@@ -13,22 +13,30 @@ function downloadKey(request) {
 
 function invalidVersion() { return new Response('Versión inválida.', { status: 400 }); }
 
-// Desde la 1.42 (código 43) el APK se firma con una clave nueva: Android no deja instalarlo encima de la 1.41
-// o anteriores. Esas versiones abren /descargar?versionCode=N sin «firma=2» al tocar «Actualizar», así que
-// antes de bajar el archivo les explicamos que deben desinstalar primero. Las descargas de scripts (sin
-// Accept text/html, o con «verify») reciben el APK directo.
-const NEW_KEY_FROM = 43;
+// La web firmó el APK con tres claves: hasta la 1.41 (código ≤ 42) la original; la 1.42 (código 43) otra que se
+// perdió con la PC anterior; y desde la 1.43 (código 44) la actual (~/.gradle/intu-web). Android no instala encima
+// una versión firmada con otra clave. Al tocar «Actualizar», la app abre /descargar?versionCode=N&firma=F con la
+// clave de su instalación (1.42 → 2, 1.43 o posterior → 3; 1.41 o anteriores no envían firma = 1). Si no coincide
+// con la del APK pedido, antes de bajarlo explicamos que hay que desinstalar. Las descargas de scripts (sin
+// Accept text/html, o con «verify») y las que no piden una versión concreta reciben el APK directo.
+const SIGNATURE_FROM = [[44, 3], [43, 2]];
+
+function signatureOf(code) {
+  const match = SIGNATURE_FROM.find(([from]) => code >= from);
+  return match ? match[1] : 1;
+}
 
 function needsReinstallNotice(request) {
   const params = new URL(request.url).searchParams;
-  const code = Number(params.get('versionCode'));
-  return code >= NEW_KEY_FROM && !params.has('firma') && !params.has('verify')
-    && (request.headers.get('accept') || '').includes('text/html');
+  if (!params.has('versionCode') || params.has('verify')) return false;
+  if (!(request.headers.get('accept') || '').includes('text/html')) return false;
+  const installed = params.has('firma') ? Number(params.get('firma')) : 1;
+  return signatureOf(Number(params.get('versionCode'))) !== installed;
 }
 
 function reinstallNotice(request) {
   const url = new URL(request.url);
-  url.searchParams.set('firma', '2');
+  url.searchParams.set('firma', String(signatureOf(Number(url.searchParams.get('versionCode')))));
   const download = url.pathname + url.search;
   const html = `<!doctype html><html lang="es"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Actualizar Intu</title>

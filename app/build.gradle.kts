@@ -22,17 +22,18 @@ android {
         applicationId = "com.intu.taxi"
         minSdk = 24
         targetSdk = 36
-        versionCode = 43
-        versionName = "1.42"
+        versionCode = 44
+        versionName = "1.43"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     // Firmas: nunca en el repositorio.
-    // - APK de la web (debug): INTU_WEB_KEYSTORE_* en ~/.gradle/gradle.properties, clave en ~/.gradle/intu-web.
-    //   Desde la 1.42 (código 43) es la única clave válida para publicar; sin ella se usa la clave debug local
-    //   (sirve para probar, no para publicar: publish-apk.ps1 la rechaza).
-    // - AAB de Play (release): INTU_KEYSTORE_*, que pasa scripts/prepare-play-bundle.ps1.
+    // - APK de la web (debug): INTU_WEB_KEYSTORE_* en ~/.gradle/gradle.properties, clave en ~/.gradle/intu-web
+    //   (alias intu-web, CN=Intu, SHA-256 a4:a1:44:fe…:b8:e5). Desde la 1.43 (código 44) es la única clave válida
+    //   para publicar (la de la 1.42 se perdió); sin ella se usa la clave debug local
+    //   (sirve para probar, no para publicar: publish-apk lo rechaza).
+    // - AAB de Play (release): INTU_KEYSTORE_*, que pasa scripts/prepare-play-bundle.sh (o .ps1 en Windows).
     val webKeystore = providers.gradleProperty("INTU_WEB_KEYSTORE_FILE").orNull
     val releaseKeystore = providers.gradleProperty("INTU_KEYSTORE_FILE").orNull
     signingConfigs {
