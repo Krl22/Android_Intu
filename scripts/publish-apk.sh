@@ -2,7 +2,7 @@
 # Publica un APK de la web (build debug firmado con ~/.gradle/intu-web) en R2 y lo anuncia en /api/apk.
 # Equivalente para Linux de scripts/publish-apk.ps1; hace las mismas comprobaciones en el mismo orden.
 # Uso: scripts/publish-apk.sh app/build/outputs/apk/debug/app-debug.apk
-# Requiere: Android SDK (ANDROID_HOME o ~/Android/Sdk), Node (npx wrangler con sesión: npx wrangler login), curl y jq.
+# Requiere: Android SDK (ANDROID_HOME o ~/Android/Sdk), Node (npx wrangler@4 con sesión: npx wrangler@4 login), curl y jq.
 set -euo pipefail
 
 APK=$(realpath "${1:?Uso: scripts/publish-apk.sh RUTA_DEL_APK}")
@@ -54,14 +54,14 @@ mkdir -p "$ROOT/build"
 cd "$ROOT/web"
 
 # Copia fija para quien aceptó esta versión antes de la siguiente publicación.
-npx wrangler r2 object put "intu-apk/releases/$CODE/intu.apk" --file "$APK" \
+npx --yes wrangler@4 r2 object put "intu-apk/releases/$CODE/intu.apk" --file "$APK" \
   --content-type application/vnd.android.package-archive --remote || fail 'Falló la subida del APK versionado.'
 DOWNLOADED="$ROOT/build/published-apk-$CODE-verified.apk"
 curl -fsS -o "$DOWNLOADED" "$SITE/descargar?versionCode=$CODE&verify=$(nonce)"
 [ "$(sha256sum "$DOWNLOADED" | awk '{print $1}')" = "$SHA" ] ||
   fail 'El APK descargado no coincide con el binario local. No se anunciará esta versión.'
 
-npx wrangler r2 object put intu-apk/intu.apk --file "$APK" \
+npx --yes wrangler@4 r2 object put intu-apk/intu.apk --file "$APK" \
   --content-type application/vnd.android.package-archive --remote || fail 'Falló la subida de la descarga actual.'
 UPLOADED=$(curl -fsS -H 'Cache-Control: no-cache' "$SITE/api/apk?publication=$(nonce)")
 [ "$(jq -r '.available' <<<"$UPLOADED")" = true ] && [ "$(jq -r '.size' <<<"$UPLOADED")" = "$SIZE" ] ||
@@ -72,7 +72,7 @@ jq -n --argjson code "$CODE" --arg name "$NAME" --argjson minSdk "$MIN_SDK" --ar
   '{packageName: "com.intu.taxi", versionCode: $code, versionName: $name, minSdk: $minSdk, size: $size,
     sha256: $sha, apkUploaded: $uploaded}' >"$MANIFEST"
 # Publicar la metadata al final evita anunciar un APK que todavía se está subiendo.
-npx wrangler r2 object put intu-apk/latest.json --file "$MANIFEST" --content-type application/json \
+npx --yes wrangler@4 r2 object put intu-apk/latest.json --file "$MANIFEST" --content-type application/json \
   --cache-control no-store --remote || fail 'Falló la publicación de metadata.'
 VERIFIED=$(curl -fsS -H 'Cache-Control: no-cache' "$SITE/api/apk?verify=$(nonce)")
 [ "$(jq -r '.updateAvailable' <<<"$VERIFIED")" = true ] && [ "$(jq -r '.versionCode' <<<"$VERIFIED")" = "$CODE" ] &&
