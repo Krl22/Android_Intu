@@ -24,6 +24,13 @@ class AuthErrorsTest {
         assertEquals("$generic (Código: Something odd)", message(firebase = "Something odd"))
     }
 
+    @Test fun errorCode39AsksToWaitInsteadOfRetrying() {
+        val wait = "Se hicieron varios intentos con este número. Espera unas horas antes de volver a intentarlo. (Código: 39)"
+        assertEquals(wait, message(firebase = "An internal error has occurred. [ Error code:39 ]"))
+        assertEquals(wait, message(firebase = "Error code: 39"))
+        assertEquals("$generic (Código: Error code:390)", message(firebase = "[ Error code:390 ]"))
+    }
+
     @Test fun knownCodesOwnMessagesAndUnknownErrorsKeepTheirText() {
         assertEquals("El código venció. Solicita uno nuevo.", message("ERROR_SESSION_EXPIRED", "x"))
         assertTrue(message("ERROR_CREDENTIAL_ALREADY_IN_USE", linking = true).startsWith("Este número o Google ya pertenece"))
