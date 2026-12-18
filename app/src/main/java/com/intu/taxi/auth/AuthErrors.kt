@@ -43,10 +43,15 @@ internal fun authErrorMessageFor(code: String?, firebaseMessage: String?, ownMes
             "Se cerró la verificación «No soy un robot» antes de terminar. Toca Enviar código y complétala en la página que se abre."
         "ERROR_WEB_INTERNAL_ERROR", "ERROR_WEB_NETWORK_REQUEST_FAILED", "ERROR_WEB_STORAGE_UNSUPPORTED" ->
             "No se pudo abrir la verificación «No soy un robot». Actualiza Google Chrome (o tu navegador) e intenta de nuevo."
-        else -> ownMessage
+        // Firebase no documenta «Error code:39»; en la práctica aparece tras muchos intentos con el mismo
+        // número en poco tiempo. Reintentar alarga el bloqueo, así que pedimos esperar.
+        else -> if (firebaseMessage != null && errorCode39.containsMatchIn(firebaseMessage))
+            "Se hicieron varios intentos con este número. Espera unas horas antes de volver a intentarlo. (Código: 39)"
+        else ownMessage
             ?: "No se pudo completar la verificación. Revisa tu conexión e intenta de nuevo.${errorReference(code, firebaseMessage)}"
     }
 
+private val errorCode39 = Regex("Error code:\\s*39\\b")
 private val bracketedReason = Regex("\\[\\s*([^\\]]{1,80}?)\\s*]")
 
 /**
