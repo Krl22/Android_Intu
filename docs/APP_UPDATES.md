@@ -4,7 +4,7 @@
 
 La compilación `release` (el AAB que genera `scripts/prepare-play-bundle.ps1`) tiene `BuildConfig.PLAY_STORE_BUILD = true`: no consulta `/api/apk`, no programa la comprobación horaria (la cancela si existía) y nunca abre la descarga del APK, porque las políticas de Google Play prohíben actualizarse por otra vía. El mismo aviso y la opción de Cuenta preguntan a Google Play con la API In-app updates (`PlayAppUpdates`); «Actualizar» abre la pantalla de Play que descarga, instala y reinicia Intu (actualización inmediata). Fuera de un viaje, igual que el APK. La API solo responde en instalaciones hechas desde Play (pistas de prueba o producción); en otras, la comprobación muestra el error habitual.
 
-Una instalación solo se actualiza desde Play si su firma coincide con la clave de firma de la app en Play Console (SHA-256 `15:97:36:AD:…:ED:B9`). Los APK de QA/web van firmados con la clave debug: esas instalaciones necesitan desinstalar e instalar Intu una vez desde Play.
+Una instalación solo se actualiza desde Play si su firma coincide con la clave de firma de la app que guarda Google en Play Console (Integridad de la app → Firma de apps). `15:97:36:AD:…:ED:B9` era la clave de **subida** anterior, perdida y reemplazada el 17-dic-2026; no es la clave de firma de la app. Los APK de QA/web van firmados con la clave web (`~/.gradle/intu-web`, SHA-256 `a4a144fe…`, desde 1.43/código 44): esas instalaciones necesitan desinstalar e instalar Intu una vez desde Play.
 
 El resto de este documento describe el APK de QA/web (`debug`, `PLAY_STORE_BUILD = false`), que conserva su funcionamiento.
 
@@ -22,9 +22,15 @@ La comparación usa `versionCode`, no el nombre de versión. Se rechazan metadat
 
 Publicar Pages una vez con los cambios de `web/functions/api/apk.js` y `web/functions/descargar.js`. Para cada APK validado, desde la raíz usar:
 
-```powershell
-.\scripts\publish-apk.ps1 -ApkPath .\app\build\outputs\apk\debug\app-debug.apk
+```bash
+scripts/publish-apk.sh app/build/outputs/apk/debug/app-debug.apk   # Linux
 ```
+
+```powershell
+.\scripts\publish-apk.ps1 -ApkPath .\app\build\outputs\apk\debug\app-debug.apk   # Windows
+```
+
+`/descargar?versionCode=N&firma=F` compara la clave de la instalación (`firma`: 1.41 o anteriores no la envían = 1; 1.42 envía 2; 1.43 o posterior envía 3) con la del APK pedido (código ≤ 42 → 1, 43 → 2, ≥ 44 → 3). Si no coinciden, muestra primero cómo desinstalar.
 
 El helper extrae versión y Android mínimo con aapt2, verifica firma, calcula tamaño/hash, sube la copia fija y la descarga actual, y escribe `latest.json` al final. La API solo anuncia metadata que coincide con tamaño/fecha del APK actual y cuya copia fija está disponible. Un código ya anunciado necesita incrementarse para publicar otro binario. Conservar la misma firma para actualizar instalaciones existentes; nunca desinstalar para resolver una firma incompatible.
 

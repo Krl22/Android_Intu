@@ -28,9 +28,10 @@ $current = Invoke-RestMethod -Uri 'https://viajaconintu.pages.dev/api/apk' -Head
 if ($current.updateAvailable -and $current.versionCode -ge $code) {
     throw 'Esta versión ya fue publicada. Incrementa versionCode antes de publicar otro binario.'
 }
-# Desde la 1.42 (código 43) los APK de la web se firman con la clave de ~/.gradle/intu-web (CN=Intu).
-# Publicar con otra clave obligaría a todos a desinstalar la app para actualizar.
-$webCertificateSha256 = 'c957673f8db976f5e999c5c0b654d0cc54203bb17be75492921976ddcb19d02c'
+# Desde la 1.43 (código 44) los APK de la web se firman con la clave de ~/.gradle/intu-web (CN=Intu).
+# La clave de la 1.42 (c957673f…) se perdió. Publicar con otra clave obligaría a todos a desinstalar la app.
+# Debe coincidir con WEB_CERT_SHA256 de scripts/publish-apk.sh.
+$webCertificateSha256 = 'a4a144fec78c47295d503122f7138617dedaf6daaee63da4e3ec4e1b365fb8e5'
 $signers = (& (Join-Path $buildTools.FullName 'apksigner.bat') verify --print-certs $apk) -join "`n"
 if ($LASTEXITCODE -ne 0) { throw 'La firma del APK no es válida.' }
 $digests = @([regex]::Matches($signers, 'certificate SHA-256 digest: ([0-9a-f]{64})') | ForEach-Object { $_.Groups[1].Value })

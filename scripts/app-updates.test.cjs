@@ -55,21 +55,29 @@ test('version downloads remain fixed while the ordinary website downloads the cu
   assert.deepEqual(keys, ['releases/29/intu.apk', 'releases/29/intu.apk', 'intu.apk']);
 });
 
-test('1.41 or older (no firma=2) sees the reinstall notice before the new-key APK; scripts get the file', async () => {
+test('reinstall notice whenever the installed web key (firma) differs from the APK key; scripts get the file', async () => {
   const { onRequestGet } = await moduleFor('web/functions/descargar.js');
   const env = { APK: { get: async key => ({ ...apk, body: 'apk', key }) } };
   const browser = { headers: { accept: 'text/html,application/xhtml+xml,*/*;q=0.8' } };
-  const notice = await onRequestGet({ request: new Request('https://test/descargar?versionCode=43', browser), env });
-  assert.match(notice.headers.get('content-type'), /text\/html/);
-  const html = await notice.text();
-  assert.match(html, /Desinstala Intu/);
-  assert.match(html, /href="\/descargar\?versionCode=43&amp;firma=2"|href="\/descargar\?versionCode=43&firma=2"/);
-  for (const url of ['https://test/descargar?versionCode=43&firma=2', 'https://test/descargar?versionCode=42',
-    'https://test/descargar', 'https://test/descargar?versionCode=43&verify=x']) {
+  for (const [url, link] of [
+    ['https://test/descargar?versionCode=44', 'versionCode=44&firma=3'],         // 1.41 o anterior → clave actual
+    ['https://test/descargar?versionCode=44&firma=2', 'versionCode=44&firma=3'], // 1.42 (clave perdida) → actual
+    ['https://test/descargar?versionCode=43', 'versionCode=43&firma=2'],         // 1.41 o anterior → 1.42
+    ['https://test/descargar?versionCode=42&firma=3', 'versionCode=42&firma=1'], // nunca bajar a otra clave sin aviso
+  ]) {
+    const notice = await onRequestGet({ request: new Request(url, browser), env });
+    assert.match(notice.headers.get('content-type'), /text\/html/, url);
+    const html = await notice.text();
+    assert.match(html, /Desinstala Intu/, url);
+    assert.ok(html.includes(`href="/descargar?${link}"`) || html.includes(`href="/descargar?${link.replace('&', '&amp;')}"`), url);
+  }
+  for (const url of ['https://test/descargar?versionCode=44&firma=3', 'https://test/descargar?versionCode=45&firma=3',
+    'https://test/descargar?versionCode=43&firma=2', 'https://test/descargar?versionCode=42',
+    'https://test/descargar', 'https://test/descargar?versionCode=44&verify=x']) {
     const response = await onRequestGet({ request: new Request(url, browser), env });
     assert.equal(response.headers.get('content-type'), 'application/vnd.android.package-archive', url);
   }
-  const script = await onRequestGet({ request: new Request('https://test/descargar?versionCode=43'), env });
+  const script = await onRequestGet({ request: new Request('https://test/descargar?versionCode=44'), env });
   assert.equal(script.headers.get('content-type'), 'application/vnd.android.package-archive');
 });
 
