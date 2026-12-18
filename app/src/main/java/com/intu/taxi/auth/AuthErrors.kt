@@ -1,5 +1,6 @@
 package com.intu.taxi.auth
 
+import com.google.firebase.FirebaseException
 import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.FirebaseTooManyRequestsException
 import com.google.firebase.auth.FirebaseAuthException
@@ -7,7 +8,22 @@ import com.google.firebase.auth.FirebaseAuthException
 fun authErrorMessage(error: Throwable, linking: Boolean = false): String {
     if (error is FirebaseNetworkException) return "No hay conexión. Revisa tu internet e intenta de nuevo."
     if (error is FirebaseTooManyRequestsException) return "Se hicieron demasiados intentos. Espera unos minutos antes de volver a intentarlo."
-    return when ((error as? FirebaseAuthException)?.errorCode) {
+    return authErrorMessageFor(
+        code = (error as? FirebaseAuthException)?.errorCode,
+        firebaseMessage = (error as? FirebaseException)?.message,
+        ownMessage = if (error is IllegalStateException || error is IllegalArgumentException) {
+            error.message ?: "No se pudo completar la verificación."
+        } else null,
+        linking = linking,
+    )
+}
+
+/**
+ * Texto para el usuario a partir de los datos del error (separado de los tipos de Firebase para probarlo en la JVM).
+ * [ownMessage] es el mensaje de nuestras propias validaciones (IllegalState/IllegalArgument), que ya está en español.
+ */
+internal fun authErrorMessageFor(code: String?, firebaseMessage: String?, ownMessage: String?, linking: Boolean): String =
+    when (code) {
         "ERROR_INVALID_VERIFICATION_CODE" -> "El código no es correcto. Revisa los 6 dígitos del SMS e intenta de nuevo."
         "ERROR_SESSION_EXPIRED", "ERROR_INVALID_VERIFICATION_ID" -> "El código venció. Solicita uno nuevo."
         "ERROR_INVALID_PHONE_NUMBER", "ERROR_MISSING_PHONE_NUMBER" -> "Ingresa un celular válido. En Perú son 9 dígitos y comienza con 9."
@@ -22,7 +38,26 @@ fun authErrorMessage(error: Throwable, linking: Boolean = false): String {
         "ERROR_APP_NOT_AUTHORIZED", "ERROR_INVALID_APP_CREDENTIAL", "ERROR_MISSING_APP_CREDENTIAL", "ERROR_CAPTCHA_CHECK_FAILED" ->
             "No pudimos verificar esta instalación de Intu. Actualiza la app e intenta de nuevo."
         "ERROR_USER_DISABLED" -> "Esta cuenta está deshabilitada. Contacta con soporte de Intu."
-        else -> if (error is IllegalStateException || error is IllegalArgumentException) error.message ?: "No se pudo completar la verificación."
-            else "No se pudo completar la verificación. Revisa tu conexión e intenta de nuevo."
+        // Fuera de Google Play, Firebase confirma la app con «No soy un robot» (reCAPTCHA) en el navegador.
+        "ERROR_WEB_CONTEXT_CANCELED", "ERROR_WEB_CONTEXT_ALREADY_PRESENTED" ->
+            "Se cerró la verificación «No soy un robot» antes de terminar. Toca Enviar código y complétala en la página que se abre."
+        "ERROR_WEB_INTERNAL_ERROR", "ERROR_WEB_NETWORK_REQUEST_FAILED", "ERROR_WEB_STORAGE_UNSUPPORTED" ->
+            "No se pudo abrir la verificación «No soy un robot». Actualiza Google Chrome (o tu navegador) e intenta de nuevo."
+        else -> ownMessage
+            ?: "No se pudo completar la verificación. Revisa tu conexión e intenta de nuevo.${errorReference(code, firebaseMessage)}"
     }
+
+private val bracketedReason = Regex("\\[\\s*([^\\]]{1,80}?)\\s*]")
+
+/**
+ * Referencia corta del error real para soporte: el código de Firebase Auth o el motivo entre corchetes que
+ * Firebase añade a sus errores internos (por ejemplo «[ BILLING_NOT_ENABLED ]»). Vacía si no hay nada útil.
+ */
+private fun errorReference(code: String?, firebaseMessage: String?): String {
+    val message = firebaseMessage?.takeIf { it.isNotBlank() }
+    val reference = code?.takeIf { it.isNotBlank() }
+        ?: message?.let { bracketedReason.find(it)?.groupValues?.get(1) }
+        ?: message?.take(80)
+        ?: return ""
+    return " (Código: $reference)"
 }
