@@ -91,6 +91,9 @@ fun PhoneAuthForm(
     fun fail(error: Throwable) {
         if (!active) return
         sending = false
+        // Sin datos personales: tipo, código de Firebase y mensaje del SDK, para diagnosticar con adb logcat.
+        android.util.Log.w("IntuPhoneAuth", "Verification failed: ${error::class.java.simpleName} " +
+            "${(error as? com.google.firebase.auth.FirebaseAuthException)?.errorCode.orEmpty()} ${error.message}")
         message = authErrorMessage(error, linking)
     }
     fun complete(credential: PhoneAuthCredential) {
