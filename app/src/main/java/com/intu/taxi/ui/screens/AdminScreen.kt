@@ -2,6 +2,7 @@ package com.intu.taxi.ui.screens
 
 import com.intu.taxi.ui.theme.AppearanceColors
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.ExpandLess
@@ -85,8 +86,13 @@ fun AdminScreen(
     onOwnAccountDeleted: () -> Unit,
     onTestLocationSelected: () -> Unit = {}
 ) {
-    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var sectionName by rememberSaveable { mutableStateOf<String?>(null) }
+    val section = sectionName?.let { name -> AdminSection.entries.firstOrNull { it.name == name } }
     var reloadKey by remember { mutableIntStateOf(0) }
+    var summary by remember { mutableStateOf<com.intu.taxi.repositories.AdminDashboardSummary?>(null) }
+    var summaryError by remember { mutableStateOf<String?>(null) }
+    var summaryReload by remember { mutableIntStateOf(0) }
+    BackHandler(enabled = section != null) { sectionName = null }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val uid = FirebaseAuth.getInstance().currentUser?.uid
@@ -99,6 +105,14 @@ fun AdminScreen(
     LaunchedEffect(uid, reloadKey) {
         isAdmin = runCatching { AdminRepository().isAdmin() }.getOrDefault(false)
         if (!isAdmin) AdminLocationSimulation.clear()
+    }
+    // El resumen del inicio se vuelve a pedir al regresar de una sección
+    LaunchedEffect(uid, reloadKey, summaryReload, section == null) {
+        if (section != null) return@LaunchedEffect
+        summaryError = null
+        try { summary = com.intu.taxi.repositories.WalletRepository().adminSummary() }
+        catch (e: CancellationException) { throw e }
+        catch (e: Exception) { summaryError = "No se pudo cargar el resumen. Las secciones siguen disponibles." }
     }
     fun selectTestLocation(location: com.intu.taxi.location.TestLocation) {
         if (locationBusy) return
@@ -132,21 +146,23 @@ fun AdminScreen(
             )
         }
 
-        AdminPanelLayout(padding, tab, isAdmin, testLocation?.label, onBack,
-            onRefresh = { reloadKey++ }, onLocation = { locationError = null; showTestLocation = true },
-            onTab = { tab = it }) {
-            when (tab) {
-                0 -> DriversTab(reloadKey)
-                1 -> UsersTab(reloadKey, onOwnAccountDeleted)
-                2 -> AdminReportsTab(reloadKey)
-                3 -> AdminPlacesTab(reloadKey)
-                4 -> AdminNotificationSettings(reloadKey)
-                5 -> AdminRideSecuritySettings(reloadKey)
-                6 -> AdminBusinesses(reloadKey)
-                7 -> AdminSupportChatTab(reloadKey)
-                8 -> AdminFareSettings(reloadKey)
-                9 -> AdminTestersTab(reloadKey)
-                else -> AdminGuideTab(reloadKey)
+        AdminPanelLayout(padding, section, isAdmin, testLocation?.label,
+            onBack = { if (section != null) sectionName = null else onBack() },
+            onRefresh = { reloadKey++ }, onLocation = { locationError = null; showTestLocation = true }) {
+            when (section) {
+                null -> AdminHomeContent(summary, summaryError, onRetry = { summaryReload++ }, onOpen = { sectionName = it.name })
+                AdminSection.Drivers -> DriversTab(reloadKey)
+                AdminSection.Users -> UsersTab(reloadKey, onOwnAccountDeleted)
+                AdminSection.Wallet -> AdminWalletTab(reloadKey)
+                AdminSection.Reports -> AdminReportsTab(reloadKey)
+                AdminSection.Places -> AdminPlacesTab(reloadKey)
+                AdminSection.Notifications -> AdminNotificationSettings(reloadKey)
+                AdminSection.Security -> AdminRideSecuritySettings(reloadKey)
+                AdminSection.Businesses -> AdminBusinesses(reloadKey)
+                AdminSection.Assistant -> AdminSupportChatTab(reloadKey)
+                AdminSection.Fares -> AdminFareSettings(reloadKey)
+                AdminSection.Testers -> AdminTestersTab(reloadKey)
+                AdminSection.Guide -> AdminGuideTab(reloadKey)
             }
         }
     }

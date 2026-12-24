@@ -138,7 +138,7 @@ class BusinessDeliveryTest {
         var selected: String? = null
         var enabled: Boolean? = null
         compose.setContent { IntuTheme(darkTheme = true) { AdminPanelTheme {
-            AdminPanelLayout(PaddingValues(), 6, true, null, {}, {}, {}, {}) {
+            AdminPanelLayout(PaddingValues(), AdminSection.Businesses, true, null, {}, {}, {}) {
                 AdminBusinessesContent(state.value, busy.value, null, {}, { enabled = it }, { selected = it.id }, {}, {}, {})
             }
         } } }

@@ -81,6 +81,8 @@ fun AccountScreenEnhanced(
     var supportChatEnabled by remember { mutableStateOf(false) }
     var showTerms by remember { mutableStateOf(false) }
     var showAccountDeletion by remember { mutableStateOf(false) }
+    var showWallet by remember { mutableStateOf(false) }
+    var walletReload by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val activity = checkNotNull(androidx.activity.compose.LocalActivity.current)
@@ -227,6 +229,11 @@ fun AccountScreenEnhanced(
         supportChatEnabled = runCatching { com.intu.taxi.repositories.SupportChatRepository().isEnabled() }.getOrDefault(false)
     }
     if (showBugReport) BugReportDialog(onDismiss = { showBugReport = false })
+    if (showWallet) DriverWalletDialog(
+        defaultPhone = com.intu.taxi.ui.peruLocalPhone(profile?.number?.takeIf { it.isNotBlank() } ?: authUser?.phoneNumber.orEmpty()),
+        onDismiss = { showWallet = false },
+        onChanged = { walletReload++ }
+    )
     if (showSupportChat) SupportChatDialog(
         onDismiss = { showSupportChat = false },
         onReportProblem = { showSupportChat = false; showBugReport = true }
@@ -276,6 +283,8 @@ fun AccountScreenEnhanced(
                     val showDriverStats = isDriver && driverAccess.canDrive
                     if (showDriverStats) {
                         DriverStatsSection()
+                        Spacer(modifier = Modifier.height(12.dp))
+                        DriverWalletCard(walletReload, onTopup = { showWallet = true })
                         Spacer(modifier = Modifier.height(16.dp))
                     }
 
@@ -297,7 +306,7 @@ fun AccountScreenEnhanced(
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text("Panel de administración", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
                                     Text(
-                                        "Aprobar conductores y reiniciar cuentas de prueba",
+                                        "Conductores, recargas, reportes y ajustes",
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         style = MaterialTheme.typography.bodySmall
                                     )
