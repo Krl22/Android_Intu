@@ -19,6 +19,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
@@ -52,9 +53,34 @@ internal fun AdminPanelTheme(content: @Composable () -> Unit) {
             large = RoundedCornerShape(24.dp)), content = content)
 }
 
+/** Grupos del inicio del panel. */
+internal enum class AdminGroup(val label: String) {
+    Operation("Operación"), Settings("Configuración"), Content("Contenido"), Testing("Pruebas")
+}
+
+/** Secciones del panel, en el orden en que aparecen en el inicio. */
+internal enum class AdminSection(val label: String, val description: String, val icon: ImageVector, val group: AdminGroup) {
+    Drivers("Conductores", "Aprobar, rechazar y suspender", Icons.Outlined.TwoWheeler, AdminGroup.Operation),
+    Users("Usuarios", "Cuentas, accesos y permisos", Icons.Outlined.People, AdminGroup.Operation),
+    Wallet("Recargas", "Saldo de conductores y Yape", Icons.Outlined.AccountBalanceWallet, AdminGroup.Operation),
+    Reports("Reportes", "Servicios, objetos y errores", Icons.Outlined.Flag, AdminGroup.Operation),
+    Fares("Tarifas", "Precios y propuestas", Icons.Outlined.Payments, AdminGroup.Settings),
+    Security("Seguridad", "PIN para iniciar viajes", Icons.Outlined.Shield, AdminGroup.Settings),
+    Notifications("Notificaciones", "Avisos de actividad", Icons.Outlined.Notifications, AdminGroup.Settings),
+    Assistant("Asistente", "Ayuda con IA y su uso", Icons.Outlined.QuestionAnswer, AdminGroup.Settings),
+    Places("Lugares", "Catálogo de destinos", Icons.Outlined.Place, AdminGroup.Content),
+    Businesses("Negocios", "Anuncios y pedidos", Icons.Outlined.Storefront, AdminGroup.Content),
+    Guide("Guía", "Descubre Satipo", Icons.Outlined.Explore, AdminGroup.Content),
+    Testers("Testers", "Solicitudes para Play", Icons.Outlined.Science, AdminGroup.Testing)
+}
+
+/**
+ * Marco del panel: barra superior y, en el inicio, el acceso a la simulación de ubicación.
+ * [section] null es el inicio; con una sección abierta, la flecha vuelve al inicio (lo decide [onBack]).
+ */
 @Composable
-internal fun AdminPanelLayout(padding: PaddingValues, tab: Int, isAdmin: Boolean, locationLabel: String?,
-    onBack: () -> Unit, onRefresh: () -> Unit, onLocation: () -> Unit, onTab: (Int) -> Unit,
+internal fun AdminPanelLayout(padding: PaddingValues, section: AdminSection?, isAdmin: Boolean, locationLabel: String?,
+    onBack: () -> Unit, onRefresh: () -> Unit, onLocation: () -> Unit,
     content: @Composable () -> Unit) {
     val darkMode = com.intu.taxi.ui.theme.LocalIntuDarkMode.current
     val appearance = com.intu.taxi.ui.theme.LocalAppearanceController.current
@@ -80,47 +106,41 @@ internal fun AdminPanelLayout(padding: PaddingValues, tab: Int, isAdmin: Boolean
         .padding(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding())) {
         Surface(color = MaterialTheme.colorScheme.surface) {
             Column {
-                Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 8.dp, top = 6.dp),
+                Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Volver") }
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, if (section == null) "Volver" else "Volver al inicio del panel")
+                    }
+                    if (section != null) {
+                        Box(Modifier.padding(end = 10.dp).size(36.dp)
+                            .background(AppearanceColors.tint(Color(0xFFE3F2EE)), RoundedCornerShape(11.dp)),
+                            contentAlignment = Alignment.Center) {
+                            Icon(section.icon, null, tint = AppearanceColors.highlight(AdminTeal), modifier = Modifier.size(20.dp))
+                        }
+                    }
                     Column(Modifier.weight(1f)) {
-                        Text("INTU · ADMIN", color = AppearanceColors.highlight(AdminTeal), style = MaterialTheme.typography.labelSmall,
+                        Text(if (section == null) "INTU · ADMIN" else "ADMIN · ${section.group.label.uppercase()}",
+                            color = AppearanceColors.highlight(AdminTeal), style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold)
-                        Text("Administración", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text(section?.label ?: "Administración", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                     }
                     FilledTonalIconButton(onClick = onRefresh) { Icon(Icons.Outlined.Refresh, "Actualizar") }
                 }
-                if (isAdmin) {
+                if (isAdmin && (section == null || locationLabel != null)) {
                     Surface(onClick = onLocation, shape = RoundedCornerShape(14.dp),
                         color = if (locationLabel == null) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.tertiaryContainer,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
-                        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 10.dp)) {
+                        Row(Modifier.padding(horizontal = 12.dp, vertical = if (section == null) 12.dp else 8.dp),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Icon(Icons.Outlined.MyLocation, null, tint = AppearanceColors.highlight(AdminTeal), modifier = Modifier.size(20.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(locationLabel?.let { "Prueba en $it" } ?: "Simular mi ubicación",
                                     style = MaterialTheme.typography.labelLarge)
-                                Text(if (locationLabel == null) "GPS real · elige un punto para testear" else "Ubicación simulada · tocar para cambiar",
+                                if (section == null) Text(if (locationLabel == null) "GPS real · elige un punto para testear" else "Ubicación simulada · tocar para cambiar",
                                     style = MaterialTheme.typography.bodySmall, color = AppearanceColors.secondary(AdminMuted))
                             }
                             Icon(Icons.Outlined.ChevronRight, null, tint = AppearanceColors.secondary(AdminMuted))
                         }
-                    }
-                }
-                val sections = listOf("Conductores" to Icons.Outlined.TwoWheeler, "Usuarios" to Icons.Outlined.People,
-                    "Reportes" to Icons.Outlined.BugReport, "Lugares" to Icons.Outlined.Place,
-                    "Notificaciones" to Icons.Outlined.Notifications, "Seguridad" to Icons.Outlined.Shield,
-                    "Negocios" to Icons.Outlined.Storefront, "Asistente" to Icons.Outlined.QuestionAnswer,
-                    "Tarifas" to Icons.Outlined.Settings, "Testers" to Icons.Outlined.People,
-                    "Guía" to Icons.Outlined.Explore)
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    sections.forEachIndexed { index, (label, icon) ->
-                        FilterChip(selected = tab == index, onClick = { onTab(index) },
-                            label = { Text(label) }, leadingIcon = { Icon(icon, null, Modifier.size(18.dp)) },
-                            modifier = Modifier.testTag("admin-tab-$index"),
-                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = AdminTeal, selectedLabelColor = Color.White,
-                                selectedLeadingIconColor = Color.White), shape = RoundedCornerShape(12.dp))
                     }
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)

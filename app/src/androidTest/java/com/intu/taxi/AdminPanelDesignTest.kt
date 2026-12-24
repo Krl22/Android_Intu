@@ -34,7 +34,7 @@ class AdminPanelDesignTest {
         status = "published", pickupVerified = true)
 
     @Test fun panelNavigationAndActionsRemainReachableAtLargeFont() {
-        var tab by mutableIntStateOf(0)
+        var section by mutableStateOf<AdminSection?>(AdminSection.Drivers)
         var location by mutableStateOf(false)
         var refresh = 0
         var approvals = 0
@@ -44,19 +44,22 @@ class AdminPanelDesignTest {
             val density = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(density.density, 1.3f)) {
                 AdminPanelTheme {
-                    AdminPanelLayout(PaddingValues(top = 24.dp, bottom = 24.dp), tab, true, null,
-                        {}, { refresh++ }, { location = true }, { tab = it }) {
-                        when (tab) {
-                            0 -> LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    AdminPanelLayout(PaddingValues(top = 24.dp, bottom = 24.dp), section, true, null,
+                        { section = null }, { refresh++ }, { location = true }) {
+                        when (section) {
+                            null -> AdminHomeContent(AdminDashboardSummary(pendingDrivers = 2, approvedDrivers = 5, users = 30,
+                                activeRides = 1, ridesToday = 4, openBugReports = 1, topupsTodayCount = 2, topupsTodayAmount = 70.0),
+                                null, {}, { section = it })
+                            AdminSection.Drivers -> LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 item { AdminSectionHeading("Conductores", "Revisa postulaciones y gestiona viajes o envíos.", 1) }
                                 item { AdminDriverCard(driver, false, { approvals++ }, {}, {}, {}) }
                             }
-                            1 -> LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            AdminSection.Users -> LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 item { AdminSectionHeading("Usuarios", "Consulta perfiles, vinculación y actividad.", 1) }
                                 item { AdminUserCard(user, true, false, false) { accountAction = it } }
                             }
-                            2 -> AdminReportsContent(listOf(report), null, null, {}, { _, status -> reportStatus = status })
-                            3 -> AdminPlacesContent(listOf(place), false, null, "all", "", {}, {}, {}, {}, {})
+                            AdminSection.Reports -> AdminReportsContent(listOf(report), null, null, {}, { _, status -> reportStatus = status })
+                            AdminSection.Places -> AdminPlacesContent(listOf(place), false, null, "all", "", {}, {}, {}, {}, {})
                             else -> AdminNotificationSettingsContent(AdminNotificationPreferences(), false, null, true, {}, {}, {}, {})
                         }
                     }
@@ -71,7 +74,7 @@ class AdminPanelDesignTest {
         compose.runOnIdle { assertEquals(1, approvals) }
         compose.onNodeWithContentDescription("Actualizar").performClick()
         compose.runOnIdle { assertEquals(1, refresh) }
-        compose.onNodeWithTag("admin-tab-1").performScrollTo().performClick()
+        openSection(AdminSection.Users)
         screenshot("admin-usuarios-large.png")
         compose.onNodeWithText("Ver acceso y vinculación").performScrollTo().performClick()
         compose.onNodeWithText("Google: Vinculado · google@example.test").performScrollTo().assertIsDisplayed()
@@ -82,16 +85,20 @@ class AdminPanelDesignTest {
         screenshot("admin-acciones-cuenta-large.png")
         compose.onNodeWithText("Eliminar cuenta").performClick()
         compose.runOnIdle { assertEquals(UserAction.Delete, accountAction) }
-        compose.onNodeWithTag("admin-tab-2").performScrollTo().performClick()
+        openSection(AdminSection.Reports)
         screenshot("admin-reportes-large.png")
         compose.onNodeWithText("Revisar reporte").performScrollTo().performClick()
         compose.runOnIdle { assertEquals("in_progress", reportStatus) }
-        compose.onNodeWithTag("admin-tab-3").performScrollTo().performClick()
+        openSection(AdminSection.Places)
         compose.onNodeWithText(place.name).performScrollTo().assertIsDisplayed()
         screenshot("admin-lugares-large.png")
-        compose.onNodeWithTag("admin-tab-4").performScrollTo().performClick()
+        openSection(AdminSection.Notifications)
         compose.onNodeWithContentDescription("Recibir actividad").performScrollTo().assertIsDisplayed()
         screenshot("admin-notificaciones-large.png")
+        compose.onNodeWithContentDescription("Volver al inicio del panel").performClick()
+        compose.onNodeWithText("Por aprobar").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Conductores, 2 pendientes").assertExists()
+        screenshot("admin-inicio-large.png")
         compose.onNodeWithText("Simular mi ubicación").performClick()
         compose.onNodeWithText("Elegir en el mapa").assertIsDisplayed()
         compose.onNodeWithText("Simular en Río Negro").performScrollTo().assertIsDisplayed()
@@ -138,6 +145,13 @@ class AdminPanelDesignTest {
         compose.runOnIdle { assertNull(status); busy = null }
         compose.onNodeWithText("Marcar como resuelto").performScrollTo().performClick()
         compose.runOnIdle { assertEquals("resolved", status) }
+    }
+
+    /** From a section, go back to the panel home and open [section]. */
+    private fun openSection(section: AdminSection) {
+        compose.onNodeWithContentDescription("Volver al inicio del panel").performClick()
+        compose.onNodeWithTag("admin-home").performScrollToNode(hasTestTag("admin-section-${section.name}"))
+        compose.onNodeWithTag("admin-section-${section.name}").performClick()
     }
 
     private fun screenshot(name: String) = captureNativeScreenshot(compose, name)

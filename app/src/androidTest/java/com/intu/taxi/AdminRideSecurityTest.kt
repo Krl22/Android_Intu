@@ -7,6 +7,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import com.intu.taxi.repositories.RideSecuritySettings
 import com.intu.taxi.ui.screens.AdminRideSecurityContent
 import com.intu.taxi.ui.screens.AdminPanelLayout
+import com.intu.taxi.ui.screens.AdminSection
 import com.intu.taxi.ui.screens.AdminPanelTheme
 import com.intu.taxi.ui.theme.IntuTheme
 import org.junit.Assert.assertEquals
@@ -21,7 +22,7 @@ class AdminRideSecurityTest {
         val busy = mutableStateOf(false)
         var requested: Boolean? = null
         compose.setContent { IntuTheme(darkTheme = true) {
-            AdminPanelTheme { AdminPanelLayout(PaddingValues(), 5, true, null, {}, {}, {}, {}) {
+            AdminPanelTheme { AdminPanelLayout(PaddingValues(), AdminSection.Security, true, null, {}, {}, {}) {
             AdminRideSecurityContent(settings.value, busy.value, null, {}, { requested = it })
             } }
         } }
@@ -41,7 +42,7 @@ class AdminRideSecurityTest {
         val settings = mutableStateOf<RideSecuritySettings?>(RideSecuritySettings(true))
         var retries = 0
         compose.setContent { IntuTheme(darkTheme = false) {
-            AdminPanelTheme { AdminPanelLayout(PaddingValues(), 5, true, null, {}, {}, {}, {}) {
+            AdminPanelTheme { AdminPanelLayout(PaddingValues(), AdminSection.Security, true, null, {}, {}, {}) {
             AdminRideSecurityContent(settings.value, false, "Sin conexión", { retries++ }, {})
             } }
         } }
