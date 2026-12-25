@@ -24,7 +24,9 @@ data class AdminDriver(
     val registeredAt: Instant?,
     val vehicle: String,
     val plate: String,
-    val vehicleType: String = ""
+    val vehicleType: String = "",
+    /** Si Firebase tiene su celular verificado por SMS. null: todavía no se sabe o no se pudo consultar. */
+    val phoneVerified: Boolean? = null
 )
 
 /** Cuenta de la app (pasajero, conductor o admin), para reiniciarla, eliminarla o hacerla admin. */

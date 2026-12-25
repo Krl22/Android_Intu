@@ -65,11 +65,16 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
 import com.intu.taxi.auth.UserProfile
 import com.intu.taxi.data.SupabaseApi
+import com.intu.taxi.ui.formatPeruPhone
 import java.time.Instant
 import java.time.LocalDate
-import java.time.ZoneId
+import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 
+/** DatePicker entrega medianoche UTC del día elegido; leerlo en hora de Perú (UTC-5) guardaba el día anterior. */
+internal fun pickedDate(utcMillis: Long): LocalDate = Instant.ofEpochMilli(utcMillis).atZone(ZoneOffset.UTC).toLocalDate()
+
+/** [unverifiedPhone] no es null si la persona eligió «Verificar después»: se propone ese número y se puede editar. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProfileCompletionScreen(
@@ -79,7 +84,8 @@ fun ProfileCompletionScreen(
     onVerifyEmail: (() -> Unit)? = null,
     prefilledEmail: String? = null,
     initialProfile: UserProfile? = null,
-    isSaving: Boolean = false
+    isSaving: Boolean = false,
+    unverifiedPhone: String? = null
 ) {
     val firstName = remember { mutableStateOf(initialProfile?.firstName.orEmpty()) }
     val lastName = remember { mutableStateOf(initialProfile?.lastName.orEmpty()) }
@@ -87,7 +93,9 @@ fun ProfileCompletionScreen(
     val accountEmail = prefilledEmail?.trim()?.takeIf { it.isNotEmpty() }
     val email = remember(accountEmail) { mutableStateOf(accountEmail.orEmpty()) }
     val verifiedPhone = prefilledPhoneE164?.takeIf { it.isNotBlank() }
-    val phone = remember(verifiedPhone) { mutableStateOf(verifiedPhone.orEmpty()) }
+    val phone = remember(verifiedPhone) {
+        mutableStateOf(verifiedPhone ?: unverifiedPhone.orEmpty().let { if (it.startsWith("+51")) formatPeruPhone(it) else it })
+    }
     val phoneError = remember { mutableStateOf(false) }
     val showDatePicker = remember { mutableStateOf(false) }
     val formatter = DateTimeFormatter.ISO_LOCAL_DATE
@@ -104,7 +112,7 @@ fun ProfileCompletionScreen(
         initialSelectedDateMillis = birthdate.value.takeIf { it.isNotBlank() }?.let {
             try {
                 val ld = LocalDate.parse(it)
-                ld.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                ld.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
             } catch (_: Exception) { null }
         }
     )
@@ -322,7 +330,7 @@ fun ProfileCompletionScreen(
                                                     if (millis != null) {
                                                         // Evitar fechas futuras
                                                         val safeMillis = kotlin.math.min(millis, todayMillis)
-                                                        val ld = Instant.ofEpochMilli(safeMillis).atZone(ZoneId.systemDefault()).toLocalDate()
+                                                        val ld = pickedDate(safeMillis)
                                                         birthdate.value = ld.format(formatter)
                                                     }
                                                     showDatePicker.value = false
@@ -371,7 +379,8 @@ fun ProfileCompletionScreen(
                                     isError = phoneError.value,
                                     supportingText = {
                                         if (phoneError.value) Text("Ingresa un teléfono válido, por ejemplo 987 654 321.")
-                                        else if (verifiedPhone == null) Text("Número de Perú: 9 dígitos. Para otro país, incluye + y su código.")
+                                        else if (verifiedPhone == null) Text("Número de Perú: 9 dígitos. Para otro país, incluye + y su código." +
+                                            if (unverifiedPhone != null) " Podrás verificarlo después, desde Cuenta." else "")
                                     },
                                     modifier = Modifier.fillMaxWidth(),
                                     colors = TextFieldDefaults.colors(

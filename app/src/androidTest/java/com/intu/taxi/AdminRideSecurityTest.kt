@@ -32,7 +32,7 @@ class AdminRideSecurityTest {
         compose.onNodeWithTag("admin-ride-pin").assertIsOff().assertIsNotEnabled()
         compose.runOnIdle { settings.value = RideSecuritySettings(true); busy.value = false }
         compose.onNodeWithTag("admin-ride-pin").assertIsOn().assertIsEnabled()
-        compose.onNodeWithText("Seguridad", substring = false).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Seguridad", substring = false).assertIsDisplayed()
         captureNativeScreenshot(compose, "admin-ride-security-dark.png")
         compose.onNodeWithTag("admin-ride-pin").performClick()
         compose.runOnIdle { assertEquals(false, requested) }

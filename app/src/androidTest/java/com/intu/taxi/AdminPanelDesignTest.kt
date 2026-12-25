@@ -147,6 +147,37 @@ class AdminPanelDesignTest {
         compose.runOnIdle { assertEquals("resolved", status) }
     }
 
+    @Test fun approvingAnUnverifiedDriverRequiresConfirmingThePhone() {
+        var shown by mutableStateOf(driver.copy(phone = "+51987654321", phoneVerified = false))
+        var calls = 0
+        var approvals = 0
+        compose.setContent { AdminPanelTheme {
+            AdminDriverCard(shown, false, {}, {}, {}, {})
+            ApproveUnverifiedDriverDialog(shown, { calls++ }, { approvals++ }, {})
+        } }
+        compose.onNodeWithText("Celular sin verificar").assertIsDisplayed()
+        compose.onNodeWithText("no verificó el 987 654 321 por SMS", substring = true).assertIsDisplayed()
+        screenshot("admin-aprobar-sin-verificar.png")
+        compose.onNodeWithText("Llamar").performClick()
+        compose.onNodeWithText("Ya lo confirmé, aprobar").performClick()
+        compose.runOnIdle { assertEquals(1, calls); assertEquals(1, approvals); shown = shown.copy(phoneVerified = null) }
+        compose.onNodeWithText("No sabemos si", substring = true).assertIsDisplayed()
+        compose.runOnIdle { shown = shown.copy(phone = "") }
+        compose.onNodeWithText("Ya lo confirmé, aprobar").assertIsNotEnabled()
+    }
+
+    @Test fun unverifiedBadgeAppearsOnlyWhenFirebaseConfirmsIt() {
+        val google = listOf(AdminAuthProvider("google.com", "google@example.test"))
+        var access by mutableStateOf<AdminAccountAccess?>(AdminAccountAccess("qa-user", "unavailable"))
+        compose.setContent { AdminPanelTheme { AdminUserCard(user.copy(accountAccess = access), false, false, false) {} } }
+        compose.onNodeWithText("Sin verificar").assertDoesNotExist()
+        compose.runOnIdle { access = AdminAccountAccess("qa-user", "found", providers = google) }
+        compose.onNodeWithText("Sin verificar").assertIsDisplayed()
+        screenshot("admin-usuario-sin-verificar.png")
+        compose.runOnIdle { access = AdminAccountAccess("qa-user", "found", providers = google + AdminAuthProvider("phone", phone = "+51987654321")) }
+        compose.onNodeWithText("Sin verificar").assertDoesNotExist()
+    }
+
     /** From a section, go back to the panel home and open [section]. */
     private fun openSection(section: AdminSection) {
         compose.onNodeWithContentDescription("Volver al inicio del panel").performClick()

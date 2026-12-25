@@ -43,10 +43,11 @@ internal fun authErrorMessageFor(code: String?, firebaseMessage: String?, ownMes
             "Se cerró la verificación «No soy un robot» antes de terminar. Toca Enviar código y complétala en la página que se abre."
         "ERROR_WEB_INTERNAL_ERROR", "ERROR_WEB_NETWORK_REQUEST_FAILED", "ERROR_WEB_STORAGE_UNSUPPORTED" ->
             "No se pudo abrir la verificación «No soy un robot». Actualiza Google Chrome (o tu navegador) e intenta de nuevo."
-        // Firebase no documenta «Error code:39»; en la práctica aparece tras muchos intentos con el mismo
-        // número en poco tiempo. Reintentar alarga el bloqueo, así que pedimos esperar.
+        // Firebase no documenta «Error code:39»: su servidor acepta la app pero se niega a enviar el SMS a ese
+        // número. Puede afectar a un operador o a un país entero, así que no culpamos a la persona ni a su conexión.
         else -> if (firebaseMessage != null && errorCode39.containsMatchIn(firebaseMessage))
-            "Se hicieron varios intentos con este número. Espera unas horas antes de volver a intentarlo. (Código: 39)"
+            if (linking) "Por ahora no podemos enviar el SMS a este número. No es tu conexión: puedes verificarlo más adelante. (Código: 39)"
+            else "Por ahora no podemos enviar el SMS a este número. No es tu conexión: entra con Google. (Código: 39)"
         else ownMessage
             ?: "No se pudo completar la verificación. Revisa tu conexión e intenta de nuevo.${errorReference(code, firebaseMessage)}"
     }

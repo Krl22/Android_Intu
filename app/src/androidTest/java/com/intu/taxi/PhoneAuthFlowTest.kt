@@ -88,4 +88,40 @@ class PhoneAuthFlowTest {
         compose.onNodeWithTag("phone-number").assertExists()
         compose.onNodeWithTag("phone-otp").assertDoesNotExist()
     }
+
+    @Test fun verifyLaterContinuesWithTheTypedNumberAndIgnoresTheLateSms() {
+        val later = mutableListOf<String>()
+        lateinit var callbacks: PhoneAuthProvider.OnVerificationStateChangedCallbacks
+        compose.setContent { IntuTheme { PhoneAuthForm("", true, { fail("A late credential must be ignored") }, {},
+            { _, _, cb -> callbacks = cb }, onVerifyLater = { later.add(it) }) } }
+        // Without a valid number it is still possible to continue; the profile asks for the number
+        compose.onNodeWithTag("phone-verify-later").performScrollTo().performClick()
+        compose.onNodeWithTag("phone-number").performScrollTo().performTextInput("987654321")
+        compose.onNodeWithText("Enviar código").performScrollTo().performClick()
+        compose.onNodeWithText("Enviando…").assertExists()
+        captureNativeScreenshot(compose, "verificar-despues.png")
+        compose.onNodeWithTag("phone-verify-later").performScrollTo().assertIsEnabled().performClick()
+        compose.runOnIdle {
+            assertEquals(listOf("", "+51987654321"), later)
+            callbacks.onCodeSent("late-qa-session", token())
+        }
+        compose.onNodeWithTag("phone-otp").assertDoesNotExist()
+    }
+
+    @Test fun rejectedSmsExplainsItAndOffersToVerifyLater() {
+        compose.setContent { IntuTheme { PhoneAuthForm("+51987654321", true, {}, {}, { _, _, cb ->
+            cb.onVerificationFailed(com.google.firebase.FirebaseException("An internal error has occurred. [ Error code:39 ]"))
+        }, onVerifyLater = {}) } }
+        compose.onNodeWithText("Enviar código").performScrollTo().performClick()
+        compose.onNodeWithTag("phone-auth-error").performScrollTo()
+            .assertTextContains("puedes verificarlo más adelante", substring = true)
+        captureNativeScreenshot(compose, "sms-rechazado.png")
+        compose.onNodeWithText("Verificar después").performScrollTo().assertIsEnabled()
+    }
+
+    @Test fun verifyLaterIsOnlyOfferedDuringSignUp() {
+        compose.setContent { IntuTheme { PhoneAuthForm("+51987654321", true, {}, {}, { _, _, _ -> }) } }
+        compose.onNodeWithText("Verificar después").assertDoesNotExist()
+        compose.onNodeWithText("Volver").performScrollTo().assertIsDisplayed()
+    }
 }

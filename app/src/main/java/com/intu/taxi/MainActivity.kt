@@ -30,10 +30,12 @@ import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.navArgument
 import com.google.firebase.auth.FirebaseAuth
 import com.intu.taxi.auth.AuthRepository
 import com.google.firebase.auth.PhoneAuthCredential
@@ -144,6 +146,18 @@ class MainActivity : ComponentActivity() {
         }
     }
 }
+
+/**
+ * Completar el perfil. Con verifyLater=true la persona eligió «Verificar después»: se guarda el número que
+ * escribió (phone) sin exigir el SMS. navigate("profile_completion_phone") usa los valores por defecto.
+ */
+internal const val PROFILE_COMPLETION_ROUTE = "profile_completion_phone?verifyLater={verifyLater}&phone={phone}"
+internal val ProfileCompletionArguments = listOf(
+    navArgument("verifyLater") { type = NavType.BoolType; defaultValue = false },
+    navArgument("phone") { type = NavType.StringType; defaultValue = "" }
+)
+internal fun verifyLaterRoute(typedPhone: String) =
+    "profile_completion_phone?verifyLater=true&phone=${android.net.Uri.encode(typedPhone)}"
 
 @Composable
 fun IntuApp(
@@ -497,11 +511,19 @@ fun IntuApp(
                         navController.navigate("profile_completion_phone") {
                             popUpTo("phone_link_onboarding") { inclusive = true }
                         }
+                    },
+                    // Si el SMS no llega, la persona entra con Google y verifica su número luego en Cuenta
+                    onVerifyLater = { typedPhone ->
+                        navController.navigate(verifyLaterRoute(typedPhone)) {
+                            popUpTo("phone_link_onboarding") { inclusive = true }
+                            launchSingleTop = true
+                        }
                     })
             }
             // Completar el perfil con los datos que ya proporciona Firebase.
-            composable("profile_completion_phone") {
+            composable(PROFILE_COMPLETION_ROUTE, arguments = ProfileCompletionArguments) { entry ->
                 bottomBarVisible = false
+                val verifyLater = entry.arguments?.getBoolean("verifyLater") == true
                 val user = auth.currentUser
                 val ctx = LocalContext.current
                 var savingProfile by remember { mutableStateOf(false) }
@@ -522,16 +544,17 @@ fun IntuApp(
                     requireEmail = false,
                     isSaving = savingProfile,
                     initialProfile = initialProfile,
+                    unverifiedPhone = if (verifyLater) entry.arguments?.getString("phone").orEmpty() else null,
                     onSubmit = { profile: UserProfile ->
                         scope.launch {
                             if (savingProfile) return@launch
                             val uid = auth.currentUser?.uid ?: return@launch
-                            if (auth.currentUser?.phoneNumber.isNullOrBlank()) {
+                            if (!verifyLater && auth.currentUser?.phoneNumber.isNullOrBlank()) {
                                 navController.navigate("phone_link_onboarding")
                                 return@launch
                             }
                             // Sin un teléfono válido el perfil quedaría incompleto y volvería a pedirse
-                            if (com.intu.taxi.data.SupabaseApi.normalizePhone(profile.number) == null && user?.phoneNumber == null) {
+                            if (com.intu.taxi.data.SupabaseApi.contactPhone(user?.phoneNumber, profile.number) == null) {
                                 android.widget.Toast.makeText(ctx, "Ingresa un teléfono válido, por ejemplo 987 654 321", android.widget.Toast.LENGTH_LONG).show()
                                 return@launch
                             }
@@ -539,8 +562,9 @@ fun IntuApp(
                             savingProfile = true
                             runCatching { repo.saveUserProfile(uid, profile) }
                                 .onSuccess {
+                                    // Sin el perfil en la pila, Atrás en Inicio no vuelve a este formulario
                                     navController.navigate(NavItem.Home.route) {
-                                        popUpTo("login") { inclusive = true }
+                                        popUpTo(navController.graph.id) { inclusive = true }
                                     }
                                     bottomBarVisible = true
                                 }

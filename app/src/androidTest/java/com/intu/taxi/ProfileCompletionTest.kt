@@ -87,4 +87,21 @@ class ProfileCompletionTest {
         compose.onNodeWithText("Guardar y continuar").performScrollTo().performClick()
         compose.runOnIdle { assertEquals("+15551234567", submitted?.number) }
     }
+
+    @Test
+    fun verifyLaterKeepsTheTypedNumberEditable() {
+        var submitted: UserProfile? = null
+        compose.setContent {
+            IntuTheme {
+                ProfileCompletionScreen(null, false, { submitted = it }, prefilledEmail = "tester@example.com",
+                    initialProfile = completeDetails, unverifiedPhone = "+51987654321")
+            }
+        }
+        awaitForm()
+        compose.onNodeWithText("987 654 321").performScrollTo().assert(SemanticsMatcher.keyIsDefined(SemanticsActions.SetText))
+        compose.onNodeWithText("Podrás verificarlo después, desde Cuenta.", substring = true).performScrollTo()
+        captureNativeScreenshot(compose, "perfil-sin-verificar.png")
+        compose.onNodeWithText("Guardar y continuar").performScrollTo().performClick()
+        compose.runOnIdle { assertEquals("+51987654321", submitted?.number) }
+    }
 }

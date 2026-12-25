@@ -289,7 +289,7 @@ class PlaceCatalogTest {
         val bottomVisible = AtomicReference<Boolean>()
         try {
             prefs.edit().putString(key, snapshot.toString()).commit()
-            compose.setContent { IntuTheme { HomeScreen(PaddingValues()) { bottomVisible.set(it) } } }
+            compose.setContent { IntuTheme { HomeScreen(PaddingValues(), onBottomBarVisibilityChanged = { bottomVisible.set(it) }) } }
             compose.onNodeWithText("¿A dónde quieres ir?").performTextInput("plaza qa")
             compose.waitUntil(10000) { compose.onAllNodesWithText("Plaza QA").fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithText("Plaza QA").assertIsDisplayed()

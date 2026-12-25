@@ -12,6 +12,8 @@ data class AdminAccountAccess(
 ) {
     val google: AdminAuthProvider? get() = providers.firstOrNull { it.id == "google.com" }
     val phoneLinked: Boolean get() = providers.any { it.id == "phone" }
+    /** true o false si Firebase respondió por esta cuenta; null si no se pudo consultar. */
+    val phoneVerified: Boolean? get() = when (status) { "found" -> phoneLinked; "missing" -> false; else -> null }
 
     companion object {
         fun fromCallable(data: Any?): Map<String, AdminAccountAccess> {
