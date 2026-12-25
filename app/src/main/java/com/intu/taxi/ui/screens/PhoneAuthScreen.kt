@@ -40,14 +40,18 @@ fun PhoneAuthScreen(
     onVerified: suspend (PhoneAuthCredential) -> Unit,
     onCancel: () -> Unit,
     linking: Boolean = false,
-    initialPhone: String = ""
+    initialPhone: String = "",
+    onVerifyLater: ((String) -> Unit)? = null
 ) {
     PhoneAuthForm(initialPhone, linking, onVerified, onCancel, startVerification = { phone, token, callbacks ->
         repo.startPhoneVerification(activity, phone, callbacks = callbacks, forceResendingToken = token)
-    })
+    }, onVerifyLater = onVerifyLater)
 }
 
-/** Callbacks are replaceable in UI tests; production always uses Firebase above. */
+/**
+ * Callbacks are replaceable in UI tests; production always uses Firebase above.
+ * [onVerifyLater] shows «Verificar después», which receives the typed number (E.164) or "" if it is not valid.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PhoneAuthForm(
@@ -56,7 +60,8 @@ fun PhoneAuthForm(
     onVerified: suspend (PhoneAuthCredential) -> Unit,
     onCancel: () -> Unit,
     startVerification: (String, PhoneAuthProvider.ForceResendingToken?, PhoneAuthProvider.OnVerificationStateChangedCallbacks) -> Unit,
-    resendDelayMillis: Long = 60_000L
+    resendDelayMillis: Long = 60_000L,
+    onVerifyLater: ((String) -> Unit)? = null
 ) {
     // Matches the regions currently enabled in Firebase's SMS policy.
     val countries = remember { countryCodes.filter { it.iso2 in setOf("PE", "US") } }
@@ -204,6 +209,18 @@ fun PhoneAuthForm(
                             }
                             TextButton(onClick = { attempt++; verificationId = null; resendToken = null; otp = ""; message = null; sending = false },
                                 enabled = !checking && !sending, modifier = Modifier.fillMaxWidth()) { Text("Cambiar número") }
+                        }
+                        if (onVerifyLater != null) {
+                            OutlinedButton(onClick = {
+                                attempt++ // A late answer to a request in progress must not bring the form back.
+                                sending = false
+                                focus.clearFocus()
+                                onVerifyLater(if (verificationId != null) sentPhone
+                                    else if (PhoneFormatter.isValid(prefix, number)) PhoneFormatter.formatE164(prefix, number) else "")
+                            }, enabled = !checking, modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp).testTag("phone-verify-later"),
+                                shape = RoundedCornerShape(12.dp)) { Text("Verificar después") }
+                            Text("Podrás usar Intu y verificar tu número más adelante, desde Cuenta.",
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         TextButton(onClick = { attempt++; sending = false; onCancel() }, enabled = !checking, modifier = Modifier.fillMaxWidth()) { Text("Volver") }
                     }

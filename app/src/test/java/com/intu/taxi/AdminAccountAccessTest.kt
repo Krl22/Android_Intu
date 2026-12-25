@@ -1,6 +1,7 @@
 package com.intu.taxi
 
 import com.intu.taxi.repositories.AdminAccountAccess
+import com.intu.taxi.repositories.AdminAuthProvider
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -33,5 +34,13 @@ class AdminAccountAccessTest {
         for (data in listOf(null, emptyMap<String, Any>(), mapOf("accounts" to listOf(mapOf("uid" to "user", "status" to "found"))))) {
             assertTrue(runCatching { AdminAccountAccess.fromCallable(data) }.isFailure)
         }
+    }
+
+    @Test fun phoneVerificationIsUnknownWhenFirebaseDidNotAnswer() {
+        val google = listOf(AdminAuthProvider("google.com", "a@example.test"))
+        assertEquals(false, AdminAccountAccess("a", "found", providers = google).phoneVerified)
+        assertEquals(true, AdminAccountAccess("a", "found", providers = google + AdminAuthProvider("phone", phone = "+51987654321")).phoneVerified)
+        assertEquals(false, AdminAccountAccess("a", "missing").phoneVerified)
+        assertNull(AdminAccountAccess("a", "unavailable").phoneVerified)
     }
 }

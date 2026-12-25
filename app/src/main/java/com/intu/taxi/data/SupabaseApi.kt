@@ -233,14 +233,19 @@ object SupabaseApi {
         val body = JSONObject().put("id", user.uid)
         if (firstName.isNotBlank()) body.put("first_name", firstName)
         if (lastName.isNotBlank()) body.put("last_name", lastName)
-        (user.phoneNumber ?: normalizePhone(phone))?.let { body.put("phone", it) }
-        (user.email ?: email?.takeIf { it.isNotBlank() })?.let { body.put("email", it) }
+        // Al reabrir la app, Firebase devuelve "" (no null) si la cuenta no tiene número o correo
+        contactPhone(user.phoneNumber, phone)?.let { body.put("phone", it) }
+        (user.email?.takeIf { it.isNotBlank() } ?: email?.takeIf { it.isNotBlank() })?.let { body.put("email", it) }
         (photoUrl ?: user.photoUrl?.toString())?.let { body.put("photo_url", it) }
         if (driverMode != null) body.put("driver_mode", driverMode)
         birthdate?.trim()?.takeIf { Regex("^\\d{4}-\\d{2}-\\d{2}$").matches(it) }?.let { body.put("birthdate", it) }
         if (termsAccepted == true) body.put("terms_accepted_at", java.time.Instant.now().toString())
         upsert("profiles", body)
     }
+
+    /** El número verificado en Firebase manda; sin él, el que la persona escribió. null si ninguno sirve. */
+    internal fun contactPhone(verified: String?, typed: String?): String? =
+        verified?.takeIf { it.isNotBlank() } ?: normalizePhone(typed)
 
     /** Perfil del usuario con sesión en Supabase, o null si todavía no existe. */
     suspend fun currentProfile(): JSONObject? {

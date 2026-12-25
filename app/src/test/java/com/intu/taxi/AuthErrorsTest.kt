@@ -24,10 +24,12 @@ class AuthErrorsTest {
         assertEquals("$generic (Código: Something odd)", message(firebase = "Something odd"))
     }
 
-    @Test fun errorCode39AsksToWaitInsteadOfRetrying() {
-        val wait = "Se hicieron varios intentos con este número. Espera unas horas antes de volver a intentarlo. (Código: 39)"
-        assertEquals(wait, message(firebase = "An internal error has occurred. [ Error code:39 ]"))
-        assertEquals(wait, message(firebase = "Error code: 39"))
+    @Test fun errorCode39OffersAnotherWayInInsteadOfBlamingTheConnection() {
+        val signIn = "Por ahora no podemos enviar el SMS a este número. No es tu conexión: entra con Google. (Código: 39)"
+        assertEquals(signIn, message(firebase = "An internal error has occurred. [ Error code:39 ]"))
+        assertEquals(signIn, message(firebase = "Error code: 39"))
+        assertEquals("Por ahora no podemos enviar el SMS a este número. No es tu conexión: puedes verificarlo más adelante. (Código: 39)",
+            message(firebase = "Error code: 39", linking = true))
         assertEquals("$generic (Código: Error code:390)", message(firebase = "[ Error code:390 ]"))
     }
 

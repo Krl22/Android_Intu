@@ -144,7 +144,7 @@ fun AccountScreenEnhanced(
             properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)) {
             Surface(Modifier.fillMaxWidth().fillMaxHeight(0.94f).padding(12.dp), shape = RoundedCornerShape(24.dp)) {
                 PhoneAuthScreen(activity = activity, repo = repo, linking = true,
-                    initialPhone = auth.currentUser?.phoneNumber ?: profile?.number.orEmpty(),
+                    initialPhone = auth.currentUser?.phoneNumber?.takeIf { it.isNotBlank() } ?: profile?.number.orEmpty(),
                     onCancel = { phoneLinkUid = null }, onVerified = { credential ->
                         val linkedUser = repo.linkWithCredential(credential, expectedUid)
                         val synced = runCatching { repo.syncProfileToSupabase(linkedUser.uid) }.isSuccess

@@ -1,9 +1,12 @@
 package com.intu.taxi.ui.screens
 
 import com.intu.taxi.ui.theme.AppearanceColors
+import android.content.Intent
+import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.Settings
@@ -58,6 +61,7 @@ import com.intu.taxi.repositories.AdminDriver
 import com.intu.taxi.repositories.AdminRepository
 import com.intu.taxi.repositories.AdminUser
 import com.intu.taxi.ui.components.Avatar
+import com.intu.taxi.ui.formatPeruPhone
 import kotlinx.coroutines.launch
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -181,16 +185,25 @@ private fun DriversTab(reloadKey: Int) {
     var busyDriverId by remember { mutableStateOf<String?>(null) }
     // Rechazar o suspender se confirma antes: (conductor, nuevo estado)
     var pendingConfirmation by remember { mutableStateOf<Pair<AdminDriver, String>?>(null) }
+    // Aprobar a alguien sin celular verificado pide confirmar antes su número por teléfono
+    var pendingApproval by remember { mutableStateOf<AdminDriver?>(null) }
 
     LaunchedEffect(filter, reloadKey, localReload) {
         drivers = null
         loadError = null
-        runCatching { repo.listDrivers(filter) }
-            .onSuccess { drivers = it }
-            .onFailure {
-                loadError = it.message ?: "No se pudo cargar la lista"
-                drivers = emptyList()
-            }
+        try {
+            val loaded = repo.listDrivers(filter)
+            drivers = loaded
+            try {
+                val access = repo.listAccountAccess(loaded.map { it.id })
+                drivers = loaded.map { it.copy(phoneVerified = access[it.id]?.phoneVerified) }
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { /* phoneVerified queda en null y la aprobación lo trata como sin verificar */ }
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) {
+            loadError = e.message ?: "No se pudo cargar la lista"
+            drivers = emptyList()
+        }
     }
 
     fun changeStatus(driver: AdminDriver, status: String) {
@@ -229,12 +242,24 @@ private fun DriversTab(reloadKey: Int) {
                 else if (filter == "pending") "No hay conductores esperando aprobación." else "No hay conductores en esta lista.") }
             else -> items(visible, key = { it.id }) { driver ->
                 AdminDriverCard(driver, busyDriverId == driver.id,
-                    onApprove = { changeStatus(driver, "approved") },
+                    onApprove = { if (driver.phoneVerified == true) changeStatus(driver, "approved") else pendingApproval = driver },
                     onReject = { pendingConfirmation = driver to "rejected" },
                     onSuspend = { pendingConfirmation = driver to "suspended" },
                     onBackToPending = { changeStatus(driver, "pending") })
             }
         }
+    }
+
+    pendingApproval?.let { pending ->
+        // La consulta a Firebase puede terminar con el aviso abierto: se muestra el dato más reciente
+        val driver = list?.firstOrNull { it.id == pending.id } ?: pending
+        ApproveUnverifiedDriverDialog(driver,
+            onCall = {
+                runCatching { context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:${driver.phone}"))) }
+                    .onFailure { Toast.makeText(context, "No se pudo abrir el teléfono.", Toast.LENGTH_SHORT).show() }
+            },
+            onConfirm = { pendingApproval = null; changeStatus(driver, "approved") },
+            onDismiss = { pendingApproval = null })
     }
 
     pendingConfirmation?.let { (driver, status) ->
@@ -259,6 +284,49 @@ private fun DriversTab(reloadKey: Int) {
     }
 }
 
+/** Sin SMS que confirme el número, quien aprueba debe comprobarlo llamando a la persona. */
+@Composable
+internal fun ApproveUnverifiedDriverDialog(driver: AdminDriver, onCall: () -> Unit, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    val name = driver.fullName.ifBlank { "Este conductor" }
+    val phone = adminPhoneLabel(driver.phone)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (driver.phone.isBlank()) "Falta su celular" else if (driver.phoneVerified == true) "¿Aprobar conductor?" else "Celular sin verificar") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Text(when {
+                    driver.phone.isBlank() -> "$name no registró un celular. Pídele que lo agregue en Cuenta antes de aprobar."
+                    driver.phoneVerified == true -> "$name ya verificó el $phone por SMS."
+                    driver.phoneVerified == false -> "$name no verificó el $phone por SMS. Llama y confirma que es su número antes de aprobar."
+                    else -> "No sabemos si $name verificó el $phone por SMS. Llama y confirma que es su número antes de aprobar."
+                })
+                if (driver.phone.isNotBlank() && driver.phoneVerified != true) OutlinedButton(onClick = onCall, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Outlined.Call, null, Modifier.padding(end = 8.dp))
+                    Text("Llamar")
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm, enabled = driver.phone.isNotBlank()) {
+                Text(if (driver.phoneVerified == true) "Aprobar" else "Ya lo confirmé, aprobar")
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } }
+    )
+}
+
+private fun adminPhoneLabel(phone: String): String = if (phone.startsWith("+51")) formatPeruPhone(phone) else phone
+
+/** Celular de la ficha; avisa solo cuando Firebase confirma que no está verificado. */
+@Composable
+private fun AdminPhone(phone: String, verified: Boolean?) {
+    if (phone.isBlank()) return
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(phone, style = MaterialTheme.typography.bodyMedium)
+        if (verified == false) AdminBadge("Sin verificar", Color(0xFF99641C), Color(0xFFFFF2DB))
+    }
+}
+
 @Composable
 internal fun AdminDriverCard(
     driver: AdminDriver, busy: Boolean, onApprove: () -> Unit, onReject: () -> Unit,
@@ -274,7 +342,7 @@ internal fun AdminDriverCard(
                 AdminStatusChip(driver.status)
             }
         }
-        if (driver.phone.isNotBlank()) Text(driver.phone, style = MaterialTheme.typography.bodyMedium)
+        AdminPhone(driver.phone, driver.phoneVerified)
         if (driver.email.isNotBlank()) Text(driver.email, style = MaterialTheme.typography.bodySmall, color = AppearanceColors.secondary(AdminMuted))
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         val vehicleType = com.intu.taxi.auth.DriverVehicleType.from(driver.vehicleType)
@@ -468,7 +536,7 @@ internal fun AdminUserCard(user: AdminUser, isMe: Boolean, busy: Boolean, access
             }
         }
         if (user.email.isNotBlank()) Text(user.email, style = MaterialTheme.typography.bodySmall, color = AppearanceColors.secondary(AdminMuted))
-        if (user.phone.isNotBlank()) Text(user.phone, style = MaterialTheme.typography.bodyMedium)
+        AdminPhone(user.phone, user.accountAccess?.phoneVerified)
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             AdminUserStat("Como pasajero", user.ridesAsRider, Modifier.weight(1f))
             AdminUserStat("Como conductor", user.ridesAsDriver, Modifier.weight(1f))
