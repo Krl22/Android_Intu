@@ -42,6 +42,13 @@ class GuideDestinationTest {
         assertNull(GuideBusiness.parsePoint("hola, mundo"))
     }
 
+    @Test fun warnsOnlyAboutPointsFarFromSatipo() {
+        assertNull(GuideBusiness.farFromSatipoKm(-11.2541, -74.6382))
+        assertNull(GuideBusiness.farFromSatipoKm(-10.926, -74.876)) // Pichanaqui
+        val lima = GuideBusiness.farFromSatipoKm(-12.142448, -76.991328)
+        assertTrue("$lima", lima != null && lima in 270..280)
+    }
+
     @Test fun whatsappAddsPeruPrefixToLocalMobiles() {
         assertEquals("51987654321", GuideBusiness.whatsappNumber("987654321"))
         assertEquals("51987654321", GuideBusiness.whatsappNumber("+51987654321"))

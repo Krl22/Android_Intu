@@ -4,6 +4,7 @@ import android.os.SystemClock
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.test.espresso.Espresso.closeSoftKeyboard
 import androidx.test.espresso.Espresso.onView
 import androidx.test.espresso.matcher.ViewMatchers.isAssignableFrom
 import com.intu.taxi.ui.map.TripMap
@@ -25,7 +26,7 @@ import kotlinx.coroutines.CompletableDeferred
 class HomeRideFlowTest {
     @get:Rule val compose = createComposeRule()
 
-    @Test fun pickupIsChosenAfterVehicleAndTripConfirmationAndRecalculatesTheRequest() {
+    @Test fun pickupMovedOnTheMapIsTheOneSentWithTheRequest() {
         val requested = AtomicReference<RideBooking>()
         val destinationPreview = AtomicReference<TripRoute>()
         val releaseRequest = CompletableDeferred<Unit>()
@@ -34,8 +35,7 @@ class HomeRideFlowTest {
             HomeScreen(PaddingValues(),
                 locationProvider = gps,
                 routeLoader = { origin, destination ->
-                    TripRoute(listOf(origin, destination), if (destinationPreview.get() == null) 1200.0 else 2100.0,
-                        if (destinationPreview.get() == null) 240.0 else 420.0).also { destinationPreview.compareAndSet(null, it) }
+                    TripRoute(listOf(origin, destination), 2100.0, 420.0).also { destinationPreview.set(it) }
                 },
                 rideRequestSender = { booking ->
                     requested.set(booking)
@@ -43,12 +43,47 @@ class HomeRideFlowTest {
                     Result.failure(IllegalStateException("Solicitud simulada para QA"))
                 })
         } }
-        waitForText("Elegir en mapa")
         compose.waitUntil(60_000) { gps.ready.get() }
-        compose.onNodeWithTag("home-pick-destination").performClick()
+        compose.onNodeWithTag("home-destination-search").performClick()
+        waitForText("Elegir en mapa")
+        // El recojo se elige en el planificador, antes que el destino.
+        compose.onNodeWithTag("planning-pickup-search").performClick()
+        closeSoftKeyboard()
+        compose.onNodeWithTag("home-pick-destination").performScrollTo().performClick()
+        waitForText("Confirmar recojo")
+        compose.onNodeWithTag("home-pickup-pin").assertIsDisplayed()
+        val map = AtomicReference<MapView>()
+        onView(isAssignableFrom(MapView::class.java)).check { view, noMatch ->
+            if (noMatch != null) throw noMatch
+            map.set(view as MapView)
+        }
+        val bounds = compose.onNodeWithTag("home-map").fetchSemanticsNode().boundsInRoot
+        val rootBounds = compose.onRoot().fetchSemanticsNode().boundsInRoot
+        assertTrue("Pickup must use the full-screen Home map", bounds.height >= rootBounds.height * .95f)
+        compose.runOnIdle { assertEquals(0.0, map.get().mapboxMap.cameraState.padding.bottom, .01) }
+        val initialPickup = compose.runOnIdle { map.get().pointUnderCenterPin()!! }
+        val beforeZoomCamera = compose.runOnIdle { map.get().mapboxMap.cameraState }
+        NativeMapGestures(map.get()).pinchOut()
+        SystemClock.sleep(1500)
+        val afterZoom = compose.runOnIdle { map.get().pointUnderCenterPin()!! }
+        val afterZoomCamera = compose.runOnIdle { map.get().mapboxMap.cameraState }
+        assertTrue("Zoom must keep the pickup under the center pin", TripMap.metersBetween(initialPickup, afterZoom) < 1.0)
+        val instrumentation = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+        val screenshot = instrumentation.uiAutomation.takeScreenshot()
+        java.io.File(instrumentation.targetContext.getExternalFilesDir(null), "qa-fullscreen-pickup.png").outputStream().use {
+            screenshot.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
+        }
+        NativeMapGestures(map.get()).pan()
+        SystemClock.sleep(1500)
+        val pickup = compose.runOnIdle { map.get().pointUnderCenterPin()!! }
+        val afterPanCamera = compose.runOnIdle { map.get().mapboxMap.cameraState }
+        assertTrue("Pan must move the pickup: before=$beforeZoomCamera, afterZoom=$afterZoomCamera, afterPan=$afterPanCamera",
+            TripMap.metersBetween(initialPickup, pickup) > 5.0)
+        compose.onNodeWithText("Confirmar recojo").performClick()
+        waitForText("Elegir en mapa")
+        closeSoftKeyboard()
+        compose.onNodeWithTag("home-pick-destination").performScrollTo().performClick()
         waitForText("Confirmar destino")
-        compose.onNodeWithText("Elegir punto de recojo").assertDoesNotExist()
-        compose.onNodeWithText("Confirmar punto").assertDoesNotExist()
         val previewMap = AtomicReference<MapView>()
         onView(isAssignableFrom(MapView::class.java)).check { view, noMatch ->
             if (noMatch != null) throw noMatch
@@ -95,40 +130,7 @@ class HomeRideFlowTest {
         }
         compose.onNodeWithTag("moto-drawer-handle").performClick()
         compose.onNodeWithTag("moto-option-honda").performScrollTo().assertIsSelected()
-        compose.onNodeWithText("Elegir punto de recojo").assertDoesNotExist()
-        assertNull(requested.get())
-        compose.onNodeWithText("Elegir recojo").assertIsEnabled().performClick()
-        waitForText("Elegir punto de recojo")
-        compose.onNodeWithTag("home-pickup-pin").assertIsDisplayed()
-        compose.onNodeWithText("Guardar este lugar").assertDoesNotExist()
-        assertNull("Trip confirmation must not send a request before pickup confirmation", requested.get())
-        val map = AtomicReference<MapView>()
-        onView(isAssignableFrom(MapView::class.java)).check { view, noMatch ->
-            if (noMatch != null) throw noMatch
-            map.set(view as MapView)
-        }
-        val bounds = compose.onNodeWithTag("home-map").fetchSemanticsNode().boundsInRoot
-        val rootBounds = compose.onRoot().fetchSemanticsNode().boundsInRoot
-        assertTrue("Pickup must use the full-screen Home map", bounds.height >= rootBounds.height * .95f)
-        compose.runOnIdle { assertEquals(0.0, map.get().mapboxMap.cameraState.padding.bottom, .01) }
-        val initialPickup = compose.runOnIdle { map.get().pointUnderCenterPin()!! }
-        val beforeZoomCamera = compose.runOnIdle { map.get().mapboxMap.cameraState }
-        NativeMapGestures(map.get()).pinchOut()
-        SystemClock.sleep(1500)
-        val afterZoom = compose.runOnIdle { map.get().pointUnderCenterPin()!! }
-        val afterZoomCamera = compose.runOnIdle { map.get().mapboxMap.cameraState }
-        assertTrue("Zoom must keep the pickup under the center pin", TripMap.metersBetween(initialPickup, afterZoom) < 1.0)
-        val instrumentation = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
-        val screenshot = instrumentation.uiAutomation.takeScreenshot()
-        java.io.File(instrumentation.targetContext.getExternalFilesDir(null), "qa-fullscreen-pickup.png").outputStream().use {
-            screenshot.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
-        }
-        NativeMapGestures(map.get()).pan()
-        SystemClock.sleep(1500)
-        val pickup = compose.runOnIdle { map.get().pointUnderCenterPin()!! }
-        val afterPanCamera = compose.runOnIdle { map.get().mapboxMap.cameraState }
-        assertTrue("Pan must move the pickup: before=$beforeZoomCamera, afterZoom=$afterZoomCamera, afterPan=$afterPanCamera",
-            TripMap.metersBetween(initialPickup, pickup) > 5.0)
+        assertNull("El viaje no se envía antes de confirmarlo", requested.get())
         compose.onNodeWithText("Solicitar viaje").performClick()
         compose.waitUntil(10_000) { requested.get() != null }
         val booking = requested.get()
@@ -140,9 +142,8 @@ class HomeRideFlowTest {
         assertEquals(2100.0, booking.route.distanceMeters, 0.0)
         assertEquals(420.0, booking.route.durationSeconds, 0.0)
         assertEquals(4.8, booking.estimatedPrice, 0.0001) // Honda: 4.3 + 12% luggage premium
-        compose.onNodeWithText("Solicitando viaje").assertIsDisplayed()
-        compose.onNodeWithText("Solicitar viaje").assertDoesNotExist()
-        compose.onNodeWithText("Solicitando viaje…").assertIsNotEnabled()
+        // Mientras se envía no se puede pedir dos veces.
+        compose.onNodeWithText("Solicitar viaje").assertIsNotEnabled()
         releaseRequest.complete(Unit)
         waitForText("Solicitud simulada para QA")
         compose.onNodeWithText("Elige tu moto").assertIsDisplayed()

@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.espresso.Espresso.onView
+import androidx.test.espresso.Espresso.closeSoftKeyboard
 import androidx.test.espresso.Espresso.pressBack
 import androidx.test.espresso.matcher.ViewMatchers.isAssignableFrom
 import com.intu.taxi.ui.map.TripMap
@@ -28,7 +29,7 @@ class HomeBackNavigationTest {
 
     @Test fun phoneBackReturnsHomeAtTheLatestLocationAndAllowsANewDestination() = verifyReturn { pressBack() }
 
-    @Test fun screenArrowAlsoReturnsHomeAtTheLatestLocation() = verifyReturn {
+    @Test fun screenArrowAlsoReturnsHomeAtTheLatestLocation() = verifyReturn(throughPlanner = false) {
         compose.onNodeWithContentDescription("Regresar").performClick()
     }
 
@@ -57,18 +58,18 @@ class HomeBackNavigationTest {
             }, rideRequestSender = { error("Esta prueba nunca debe enviar viajes") })
         } }
         compose.waitUntil(60_000) { gps.consumers.isNotEmpty() }
-        compose.onNodeWithTag("home-pick-destination").performClick()
+        openDestinationMap()
         compose.onNodeWithText("Confirmar destino").performClick()
         compose.waitUntil(5000) { entered.get() }
         pressBack()
-        compose.onNodeWithTag("home-pick-destination").assertIsDisplayed()
+        assertHome()
         compose.runOnIdle { releaseRoute.complete(Unit) }
         compose.waitForIdle()
         compose.onNodeWithText("Elige tu moto").assertDoesNotExist()
         compose.onNodeWithText("Confirmar destino").assertDoesNotExist()
     }
 
-    private fun verifyReturn(stage: String = "options", goBack: () -> Unit) {
+    private fun verifyReturn(stage: String = "options", throughPlanner: Boolean = true, goBack: () -> Unit) {
         val initial = Point.fromLngLat(-74.6382, -11.2521)
         val latest = Point.fromLngLat(-74.63, -11.245)
         val destination = Point.fromLngLat(-74.62, -11.24)
@@ -93,29 +94,28 @@ class HomeBackNavigationTest {
             mapRef.set(view as MapView)
         }
         val map = mapRef.get()
-        compose.onNodeWithTag("home-pick-destination").performClick()
+        if (stage == "pickup") {
+            openPickupMap()
+            compose.onNodeWithTag("home-pickup-pin").assertIsDisplayed()
+        } else openDestinationMap()
         compose.runOnIdle { map.mapboxMap.setCamera(CameraOptions.Builder().center(destination).zoom(15.0).build()) }
-        if (stage != "destination") {
+        if (stage == "options") {
             compose.onNodeWithText("Confirmar destino").assertIsEnabled().performClick()
             waitForText("Elige tu moto")
             assertTrue(TripMap.metersBetween(initial, routeOrigin.get()) < 1.0)
-            if (stage == "pickup") {
-                compose.onNodeWithText("Elegir recojo").performClick()
-                waitForText("Elegir punto de recojo")
-                compose.onNodeWithTag("home-pickup-pin").assertIsDisplayed()
-            }
         }
         compose.waitUntil(5000) { !bottomBarVisible.get() }
 
         // Actualización posterior a la primera lectura: Atrás debe usar esta ubicación.
         compose.runOnIdle { gps.emit(latest) }
         goBack()
+        if (throughPlanner) leavePlanner()
         compose.waitUntil(5000) { bottomBarVisible.get() }
         compose.onNodeWithText("Elige tu moto").assertDoesNotExist()
         compose.onNodeWithText("Confirmar destino").assertDoesNotExist()
-        compose.onNodeWithText("Elegir punto de recojo").assertDoesNotExist()
+        compose.onNodeWithText("Confirmar recojo").assertDoesNotExist()
         compose.onNodeWithText("Solicitar viaje").assertDoesNotExist()
-        compose.onNodeWithTag("home-pick-destination").assertIsDisplayed()
+        assertHome()
         val camera = compose.runOnIdle { map.mapboxMap.cameraState }
         assertTrue("El inicio debe centrarse en el GPS más reciente", TripMap.metersBetween(latest, camera.center) < 1.0)
         assertEquals(0.0, camera.padding.bottom, 0.01)
@@ -123,11 +123,42 @@ class HomeBackNavigationTest {
         assertEquals(0, requests.get())
 
         // El siguiente destino parte de la ubicación actual, sin el recojo/ruta anteriores.
-        compose.onNodeWithTag("home-pick-destination").performClick()
+        openDestinationMap()
         compose.onNodeWithText("Confirmar destino").performClick()
         waitForText("Elige tu moto")
         assertTrue(TripMap.metersBetween(latest, routeOrigin.get()) < 1.0)
         assertEquals(0, requests.get())
+    }
+
+    /** El mapa se abre desde el planificador, no desde Inicio. */
+    private fun openDestinationMap() {
+        compose.onNodeWithTag("home-destination-search").performClick()
+        compose.waitUntil(20_000) { compose.onAllNodesWithTag("home-pick-destination").fetchSemanticsNodes().isNotEmpty() }
+        // Con el teclado abierto, el primer Atrás solo lo cerraría.
+        closeSoftKeyboard()
+        compose.onNodeWithTag("home-pick-destination").performScrollTo().performClick()
+        waitForText("Confirmar destino")
+    }
+
+    private fun openPickupMap() {
+        compose.onNodeWithTag("home-destination-search").performClick()
+        compose.waitUntil(20_000) { compose.onAllNodesWithTag("planning-pickup-search").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("planning-pickup-search").performClick()
+        closeSoftKeyboard()
+        compose.onNodeWithTag("home-pick-destination").performScrollTo().performClick()
+        waitForText("Confirmar recojo")
+    }
+
+    /** Atrás vuelve primero al planificador, para corregir el viaje; de ahí se sale a Inicio. */
+    private fun leavePlanner() {
+        compose.waitUntil(5000) { compose.onAllNodesWithTag("trip-planning-panel").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("Volver al inicio").performClick()
+        assertHome()
+    }
+
+    private fun assertHome() {
+        compose.onNodeWithTag("commercial-home").assertIsDisplayed()
+        compose.onNodeWithTag("home-pick-destination").assertDoesNotExist()
     }
 
     private fun waitForText(text: String) {

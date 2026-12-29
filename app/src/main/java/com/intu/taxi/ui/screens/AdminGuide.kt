@@ -32,6 +32,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.google.firebase.auth.FirebaseAuth
 import com.intu.taxi.repositories.GuideBusiness
 import com.intu.taxi.repositories.GuideBusinessRepository
+import com.mapbox.geojson.Point
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -168,6 +169,7 @@ private fun GuideBusinessCard(
             if (business.address.isNotBlank()) Text("Dirección: ${business.address}", style = MaterialTheme.typography.bodySmall)
             Text(if (business.hasPoint) "Ubicación guardada" else "Sin ubicación: agrégala antes de publicar",
                 color = if (business.hasPoint) colors.onSurfaceVariant else colors.error, style = MaterialTheme.typography.bodySmall)
+            business.farPointKm?.let { FarPointWarning(it) }
             HorizontalDivider(Modifier.padding(vertical = 4.dp))
             Text("Contacto: ${business.contactName} · ${business.phone}" +
                 if (business.showPhone) " (visible en la guía)" else " (privado)", style = MaterialTheme.typography.bodySmall)
@@ -218,6 +220,19 @@ private fun GuideBusinessEditor(business: GuideBusiness, onDismiss: () -> Unit, 
     var note by remember { mutableStateOf(business.adminNote) }
     var locating by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
+    var picking by remember { mutableStateOf(false) }
+    val typedPoint = GuideBusiness.parsePoint(point)
+    val farKm = typedPoint?.let { (lat, lng) -> GuideBusiness.farFromSatipoKm(lat, lng) }
+    if (picking) {
+        // Un punto lejano suele ser un error: el mapa empieza en Satipo para no tener que arrastrarlo cientos de km.
+        val start = typedPoint?.takeIf { farKm == null } ?: (GuideBusiness.SATIPO_LATITUDE to GuideBusiness.SATIPO_LONGITUDE)
+        PlacePointPicker(Point.fromLngLat(start.second, start.first), onDismiss = { picking = false }, onPicked = { picked ->
+            point = pointText(picked.latitude(), picked.longitude()); problem = null; picking = false
+        }, title = "Ubicación del comercio", description = "Mueve el mapa hasta que el marcador quede en la puerta del local.",
+            pinDescription = "Puerta del comercio",
+            loadingMessage = "Cargando mapa… Si no aparece, vuelve y pega las coordenadas.")
+        return
+    }
     AlertDialog(onDismissRequest = onDismiss,
         title = { Text("Editar comercio") },
         text = {
@@ -231,15 +246,17 @@ private fun GuideBusinessEditor(business: GuideBusiness, onDismiss: () -> Unit, 
                 OutlinedTextField(description, { description = it.take(500) }, label = { Text("Descripción") }, minLines = 2)
                 OutlinedTextField(address, { address = it.take(240) }, label = { Text("Dirección o referencia") })
                 OutlinedTextField(point, { point = it; problem = null }, label = { Text("Ubicación (latitud, longitud)") },
-                    supportingText = { Text("Pega lo que copia Google Maps al mantener presionado el lugar, o usa tu ubicación estando en el negocio.") },
+                    supportingText = { Text("Elige el local en el mapa o pega las coordenadas de Google Maps. Usa tu ubicación solo si estás en el negocio.") },
                     singleLine = true)
+                farKm?.let { FarPointWarning(it) }
+                Button({ picking = true }, enabled = !locating) { Text("Elegir en el mapa") }
                 OutlinedButton(enabled = !locating, onClick = {
                     locating = true; problem = null
                     scope.launch {
                         val location = currentDeviceLocation(context)
                         locating = false
                         if (location == null) problem = "No se pudo obtener tu ubicación. Revisa el permiso y el GPS."
-                        else point = "%.6f, %.6f".format(java.util.Locale.US, location.latitude, location.longitude)
+                        else point = pointText(location.latitude, location.longitude)
                     }
                 }) { Text(if (locating) "Buscando ubicación…" else "Usar mi ubicación actual") }
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -266,6 +283,14 @@ private fun GuideBusinessEditor(business: GuideBusiness, onDismiss: () -> Unit, 
         },
         dismissButton = { TextButton(onDismiss) { Text("Cancelar") } })
 }
+
+@Composable
+private fun FarPointWarning(km: Int) {
+    Text("Este punto está a unos $km km de Satipo. Revisa que sea el lugar correcto: ahí llevará «Ir con Intu».",
+        color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("guide-far-point"))
+}
+
+private fun pointText(latitude: Double, longitude: Double) = "%.6f, %.6f".format(java.util.Locale.US, latitude, longitude)
 
 private fun statusLabel(status: String) = when (status) {
     "new" -> "Nuevo"; "contacted" -> "Contactado"; "published" -> "Publicado"; "archived" -> "Archivado"; else -> status
