@@ -3,6 +3,12 @@ package com.intu.taxi.repositories
 import com.intu.taxi.data.SupabaseApi
 import com.intu.taxi.data.str
 import org.json.JSONObject
+import kotlin.math.asin
+import kotlin.math.cos
+import kotlin.math.pow
+import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlin.math.sqrt
 
 /** Comercio registrado desde el formulario web de «Descubre Satipo». */
 data class GuideBusiness(
@@ -26,11 +32,27 @@ data class GuideBusiness(
     val createdAt: String,
 ) {
     val hasPoint: Boolean get() = latitude != null && longitude != null
+    val farPointKm: Int? get() = if (latitude != null && longitude != null) farFromSatipoKm(latitude, longitude) else null
 
     companion object {
         val CATEGORY_LABELS = linkedMapOf("hospedaje" to "Hospedaje", "restaurante" to "Comida", "turismo" to "Turismo",
             "tienda" to "Tienda", "servicios" to "Servicios", "otro" to "Otro")
         val INTEREST_LABELS = mapOf("destacado" to "Quiere destacado (pago)", "gratis" to "Listado básico", "info" to "Solo información")
+
+        const val SATIPO_LATITUDE = -11.2521
+        const val SATIPO_LONGITUDE = -74.6382
+        // Cubre todos los distritos del formulario; Pichanaqui, el más lejano, está a unos 45 km.
+        private const val FAR_KM = 60.0
+
+        /** Kilómetros en línea recta hasta Satipo, solo si el punto está demasiado lejos para la guía. */
+        fun farFromSatipoKm(latitude: Double, longitude: Double): Int? {
+            val dLat = Math.toRadians(latitude - SATIPO_LATITUDE)
+            val dLng = Math.toRadians(longitude - SATIPO_LONGITUDE)
+            val h = sin(dLat / 2).pow(2) +
+                cos(Math.toRadians(SATIPO_LATITUDE)) * cos(Math.toRadians(latitude)) * sin(dLng / 2).pow(2)
+            val km = 2 * 6371.0 * asin(sqrt(h))
+            return if (km > FAR_KM) km.roundToInt() else null
+        }
 
         fun fromJson(row: JSONObject): GuideBusiness {
             fun number(key: String): Double? = if (row.isNull(key)) null else row.optDouble(key).takeIf { it.isFinite() }

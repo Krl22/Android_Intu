@@ -196,6 +196,9 @@ import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.unit.Dp
 import com.mapbox.maps.plugin.animation.MapAnimationOptions
 import com.mapbox.maps.plugin.animation.easeTo
+import com.mapbox.maps.plugin.attribution.attribution
+import com.mapbox.maps.plugin.logo.logo
+import androidx.compose.ui.layout.onSizeChanged
 import com.mapbox.maps.EdgeInsets
 import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.Lifecycle
@@ -227,6 +230,7 @@ fun HomeScreen(
     onBottomBarVisibilityChanged: (Boolean) -> Unit = {},
     externalDestination: com.intu.taxi.guide.GuideDestination? = null,
     onExternalDestinationConsumed: () -> Unit = {},
+    guideListingsLoader: (suspend () -> List<com.intu.taxi.repositories.GuideListing>)? = null,
 ) {
     val mapboxToken = stringResource(id = com.intu.taxi.R.string.mapbox_access_token)
     val context = LocalContext.current
@@ -286,6 +290,11 @@ fun HomeScreen(
         catch (e: Exception) { catalogError = e.message ?: "No se pudieron actualizar los lugares." }
         finally { catalogLoading = false }
     }
+    // Comercios publicados en la guía. El mapa funciona igual sin ellos: si falla la red, queda lo guardado.
+    val guideRepository = remember { com.intu.taxi.repositories.GuideListingRepository(context) }
+    var guideListings by remember { mutableStateOf(if (guideListingsLoader == null) guideRepository.cached() else emptyList()) }
+    val mapPlaces = remember(guideListings, catalog) { com.intu.taxi.ui.map.mapPlaces(guideListings, catalog.places) }
+    var openMapPlace by remember { mutableStateOf<com.intu.taxi.ui.map.MapPlace?>(null) }
     var showSavedPlaces by remember { mutableStateOf(false) }
     var pinSearchQuery by rememberSaveable { mutableStateOf("") }
     val testLocation by AdminLocationSimulation.preset.collectAsState()
@@ -311,6 +320,12 @@ fun HomeScreen(
     val showingRideOptions = isRideOptionsVisible && !showPickupPicker
     val isSelectingPoint = (isSelectingDestination || showPickupPicker) && !testLocationPicking
     val selectedPoint = if (showPickupPicker) selectedPickup else selectedDestination
+    LaunchedEffect(placesUid, isSelectingPoint) {
+        if (!isSelectingPoint) { openMapPlace = null; return@LaunchedEffect }
+        try { guideListings = guideListingsLoader?.invoke() ?: guideRepository.sync() }
+        catch (e: CancellationException) { throw e }
+        catch (e: Exception) { android.util.Log.w("HomeScreen", "No se pudo actualizar la guía", e) }
+    }
     var routeDistanceMeters by remember { mutableStateOf<Double?>(null) }
     var routeDurationSeconds by remember { mutableStateOf<Double?>(null) }
     var selectedMotoOptionCode by rememberSaveable { mutableStateOf<String?>(com.intu.taxi.models.MotoOption.ANY.code) }
@@ -495,6 +510,8 @@ fun HomeScreen(
         !isCreatingRideRequest && !isSearchingDriver && currentRideRequestId == null && activeRide == null) {
         if (planningMapField != null || isRideOptionsVisible) returnToPlanner() else returnHomeFromPreparation()
     }
+
+    BackHandler(enabled = openMapPlace != null) { openMapPlace = null }
 
     suspend fun loadBookingRoute(origin: Point, destination: Point): TripRoute? =
         if (routeLoader != null) routeLoader(origin, destination) else TripMap.fetchRoute(mapboxToken, origin, destination)
@@ -1262,12 +1279,35 @@ fun HomeScreen(
             onDispose { controller?.close() }
         }
 
+        // Comercios y lugares, solo mientras se elige un punto: nunca tapan la ruta de un viaje.
+        val darkMap = com.intu.taxi.ui.theme.LocalIntuDarkMode.current
+        var placesController by remember { mutableStateOf<com.intu.taxi.ui.map.MapPlacesController?>(null) }
+        DisposableEffect(mapView, isSelectingPoint, darkMap) {
+            val controller = if (isSelectingPoint) com.intu.taxi.ui.map.MapPlacesController(mapView, darkMap, onTap = { place ->
+                focusManager.clearFocus(force = true); keyboard?.hide()
+                hasUserInteractedWithPinSearch = false
+                openMapPlace = place
+                pinSearchQuery = place.name
+                // La etiqueta queda en el centro, donde estaba el pin, y la ficha sale abajo.
+                val camera = CameraOptions.Builder().center(place.point).build()
+                mapView.mapboxMap.easeTo(camera, com.mapbox.maps.plugin.animation.MapAnimationOptions.mapAnimationOptions { duration(350L) })
+            }, onExplore = { openMapPlace = null }) else null
+            placesController = controller
+            onDispose { controller?.close(); placesController = null }
+        }
+        LaunchedEffect(placesController, mapPlaces) { placesController?.show(mapPlaces) }
+        LaunchedEffect(placesController, openMapPlace) { placesController?.select(openMapPlace?.id) }
+
         // Esperar a que termine el movimiento, incluida la inercia, antes de resolver la dirección.
         LaunchedEffect(isSelectingPoint, selectedPoint, isPinSearchFocused, hasUserInteractedWithPinSearch) {
             val point = selectedPoint
             if (isSelectingPoint && point != null && !isPinSearchFocused && !hasUserInteractedWithPinSearch) {
                 kotlinx.coroutines.delay(500)
-                pinSearchQuery = readableAddress(context, httpClient, mapboxToken, point) ?: "Ubicación seleccionada"
+                // Con un comercio elegido el buscador muestra su nombre, no la dirección de la calle.
+                if (openMapPlace == null) {
+                    val address = readableAddress(context, httpClient, mapboxToken, point) ?: "Ubicación seleccionada"
+                    if (openMapPlace == null) pinSearchQuery = address
+                }
             }
         }
 
@@ -1478,6 +1518,7 @@ fun HomeScreen(
                                         val point = Point.fromLngLat(place.longitude, place.latitude)
                                         if (showPickupPicker) selectedPickup = point else selectedDestination = point
                                         pinSearchQuery = place.name
+                                        openMapPlace = null
                                         pinSuggestions = emptyList()
                                         hasUserInteractedWithPinSearch = false
                                         mapView.mapboxMap.setCamera(CameraOptions.Builder().center(point).zoom(16.0).build())
@@ -1570,10 +1611,25 @@ fun HomeScreen(
             }
         }
 
+        fun confirmPlannedPoint(point: Point, label: String) {
+            val field = planningMapField
+            planningMapField = null; showPickupPicker = false; isSelectingDestination = false
+            if (field == PlanningField.PICKUP) {
+                pickupLocation = point; hasPlannedPickup = true; pickupQuery = label.ifBlank { "Recojo elegido en mapa" }
+                planningField = PlanningField.DESTINATION; showPlanner = true
+                selectedDestination?.let(::confirmDestination)
+            } else {
+                selectedDestination = point; searchQuery = label.ifBlank { "Destino elegido en mapa" }
+                if (pickupLocation != null && hasPlannedPickup) confirmDestination(point)
+                else { planningField = PlanningField.PICKUP; showPlanner = true }
+            }
+        }
+
         // Aviso ligero cuando el modo de selección está activo
         if (isSelectingPoint) {
             // The same full-screen map and center pin choose destination and pickup.
-            Box(
+            // Con un comercio abierto su etiqueta ya marca el punto; el pin la taparía.
+            if (openMapPlace == null) Box(
                 modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.Center
             ) {
@@ -1585,7 +1641,20 @@ fun HomeScreen(
                         .testTag(if (showPickupPicker) "home-pickup-pin" else "home-destination-pin")
                 )
             }
-            Box(
+            // Se recuerda el último para que la ficha se vea completa mientras baja.
+            var lastMapPlace by remember { mutableStateOf<com.intu.taxi.ui.map.MapPlace?>(null) }
+            LaunchedEffect(openMapPlace) { openMapPlace?.let { lastMapPlace = it } }
+            // Mapbox exige que su logo y sus créditos se vean: suben junto con la ficha.
+            var sheetHeight by remember { mutableIntStateOf(0) }
+            DisposableEffect(mapView, openMapPlace != null, sheetHeight) {
+                val lift = if (openMapPlace != null) sheetHeight.toFloat() else 0f
+                val logoMargin = mapView.logo.marginBottom
+                val creditsMargin = mapView.attribution.marginBottom
+                mapView.logo.marginBottom = logoMargin + lift
+                mapView.attribution.marginBottom = creditsMargin + lift
+                onDispose { mapView.logo.marginBottom = logoMargin; mapView.attribution.marginBottom = creditsMargin }
+            }
+            if (openMapPlace == null) Box(
                 modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.BottomCenter
             ) {
@@ -1600,19 +1669,7 @@ fun HomeScreen(
                             focusManager.clearFocus(force = true)
                             keyboard?.hide()
                             val point = mapView.pointUnderCenterPin() ?: selectedPoint
-                            if (planningMapField != null) point?.let {
-                                val field = planningMapField
-                                planningMapField = null; showPickupPicker = false; isSelectingDestination = false
-                                if (field == PlanningField.PICKUP) {
-                                    pickupLocation = it; hasPlannedPickup = true; pickupQuery = pinSearchQuery.ifBlank { "Recojo elegido en mapa" }
-                                    planningField = PlanningField.DESTINATION; showPlanner = true
-                                    selectedDestination?.let(::confirmDestination)
-                                } else {
-                                    selectedDestination = it; searchQuery = pinSearchQuery.ifBlank { "Destino elegido en mapa" }
-                                    if (pickupLocation != null && hasPlannedPickup) confirmDestination(it)
-                                    else { planningField = PlanningField.PICKUP; showPlanner = true }
-                                }
-                            }
+                            if (planningMapField != null) point?.let { confirmPlannedPoint(it, pinSearchQuery) }
                             else if (showPickupPicker && isDelivery) point?.let {
                                 pendingDeliveryRoute = null
                                 pendingDeliveryOrigin = it
@@ -1647,6 +1704,32 @@ fun HomeScreen(
                         })
                     }
                    
+                }
+            }
+            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.5f).padding(top = 20.dp),
+                contentAlignment = Alignment.BottomCenter) {
+                AnimatedVisibility(openMapPlace != null, enter = slideInVertically { it }, exit = slideOutVertically { it }) {
+                    val place = openMapPlace ?: lastMapPlace ?: return@AnimatedVisibility
+                    MapPlaceSheet(place,
+                        actionLabel = if (showPickupPicker) "Recoger aquí" else if (isDelivery) "Entregar aquí" else "Ir con Intu",
+                        actionEnabled = openMapPlace != null && !isCalculatingDestinationRoute && !isCreatingRideRequest,
+                        onAction = {
+                            openMapPlace = null
+                            when {
+                                planningMapField != null -> confirmPlannedPoint(place.point, place.name)
+                                // Aquí confirmar el recojo ya envía la solicitud: solo se deja el pin y el pasajero confirma abajo.
+                                showPickupPicker -> selectedPickup = place.point
+                                else -> confirmDestination(place.point)
+                            }
+                        },
+                        onOpen = { uri ->
+                            val opened = runCatching {
+                                context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(uri)))
+                            }.isSuccess
+                            if (!opened) Toast.makeText(context, "No hay una app para abrir esto.", Toast.LENGTH_SHORT).show()
+                        },
+                        onClose = { openMapPlace = null },
+                        modifier = Modifier.onSizeChanged { sheetHeight = it.height })
                 }
             }
         }
