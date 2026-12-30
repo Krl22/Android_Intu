@@ -81,7 +81,7 @@ footer .wrap { display: flex; flex-wrap: wrap; gap: 12px; justify-content: space
   padding: clamp(20px, 4vw, 32px); display: grid; gap: 18px; max-width: 720px; }
 .form-card h2 { font-size: 22px; }
 .field { display: grid; gap: 6px; }
-.field label, .field legend { font-weight: 700; font-size: 15px; color: var(--indigo); }
+.field label, .field legend, .field-title { font-weight: 700; font-size: 15px; color: var(--indigo); }
 .field .hint { font-size: 14px; color: var(--muted); }
 .field input, .field select, .field textarea { width: 100%; min-height: 48px; padding: 10px 14px; border-radius: 12px;
   border: 1.5px solid var(--line); font: inherit; background: #fff; color: var(--ink); }
@@ -94,11 +94,12 @@ fieldset.field { border: 0; padding: 0; margin: 0; }
 .option input { margin-top: 4px; width: 18px; height: 18px; accent-color: var(--teal); }
 .check { display: flex; gap: 10px; align-items: flex-start; font-size: 15px; }
 .check input { margin-top: 4px; width: 18px; height: 18px; flex: none; accent-color: var(--teal); }
+.location-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .location-status { font-size: 15px; font-weight: 600; }
 .location-status.ok { color: var(--teal-dark); }
 .location-status.error { color: var(--error); }
 /* Mapa del formulario de negocios: su propio contexto para que Leaflet no tape la barra superior. */
-.location-map { position: relative; z-index: 0; height: 260px; margin-top: 6px; border-radius: 14px; overflow: hidden;
+.location-map { position: relative; z-index: 0; height: 340px; margin-top: 6px; border-radius: 14px; overflow: hidden;
   border: 1px solid var(--line); background: var(--teal-soft); }
 .map-pin { background: none; border: 0; }
 .map-pin svg { width: 36px; height: 44px; filter: drop-shadow(0 3px 4px rgba(16,24,40,.35)); }

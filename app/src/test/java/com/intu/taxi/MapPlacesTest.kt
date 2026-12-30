@@ -12,7 +12,7 @@ import org.junit.Test
 class MapPlacesTest {
     private val row = JSONObject().put("id", "a").put("name", "Café Ñusta").put("category", "restaurante")
         .put("latitude", -11.2521).put("longitude", -74.6382).put("phone", "999888777")
-        .put("social_url", "https://example.test/cafe").put("featured", true)
+        .put("social_url", "https://example.test/cafe").put("instagram_url", "https://www.instagram.com/cafe/").put("tiktok_url", JSONObject.NULL).put("featured", true)
     private fun catalog(id: String, name: String, latitude: Double = -11.2521, status: String = "published", verified: Boolean = true) =
         CatalogPlace(id, name, category = "cafe", latitude = latitude, longitude = -74.6382, status = status, pickupVerified = verified)
 
@@ -34,6 +34,8 @@ class MapPlacesTest {
         assertEquals(listOf("guide:a", "place:far", "place:other"), places.map { it.id })
         assertEquals("Comida", places[0].categoryLabel)
         assertEquals(MapPlaceKind.FOOD, places[0].kind)
+        assertEquals(listOf("Web", "Instagram"), places[0].links.map { it.label })
+        assertTrue(places[1].links.isEmpty())
     }
 
     @Test fun draftsAndUnverifiedPlacesNeverReachTheMap() {

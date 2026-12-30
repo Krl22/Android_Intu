@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {parseBusiness, onRequest} from '../functions/api/comercios.js';
+import {parseBusiness, networkLink, onRequest} from '../functions/api/comercios.js';
 import {sanitizeListing, installUrl} from '../functions/api/guia.js';
 
 const valid = {
@@ -30,6 +30,23 @@ test('rechaza datos obligatorios faltantes o inválidos', () => {
   assert.match(parseBusiness({...valid, interest: 'vip'}).error, /aparecer/);
   assert.match(parseBusiness({...valid, socialUrl: 'javascript:alert(1)'}).error, /enlace/);
   assert.ok(parseBusiness([]).error);
+});
+
+test('Instagram y TikTok aceptan usuario o enlace, cada uno en su casilla', () => {
+  assert.equal(networkLink('@el.cafetal', 'instagram'), 'https://www.instagram.com/el.cafetal/');
+  assert.equal(networkLink('elcafetal', 'tiktok'), 'https://www.tiktok.com/@elcafetal');
+  assert.equal(networkLink(' HTTP://WWW.Instagram.com/ElCafetal?igsh=a1 ', 'instagram'), 'https://www.instagram.com/ElCafetal?igsh=a1');
+  assert.equal(networkLink('https://vm.tiktok.com/ZM1abc/', 'tiktok'), 'https://vm.tiktok.com/ZM1abc/');
+  assert.equal(networkLink('  ', 'tiktok'), '');
+  for (const bad of ['facebook.com/x', 'instagram.com', 'https://instagram.com/', 'https://instagram.com.evil.pe/x',
+    'https://evilinstagram.com/x', 'https://u@instagram.com/x', 'el cafetal', 'javascript:alert(1)', 'instagram.com/' + 'x'.repeat(300)])
+    assert.equal(networkLink(bad, 'instagram'), null, bad);
+  const {data} = parseBusiness({...valid, instagramUrl: '@elcafetal', tiktokUrl: 'tiktok.com/@elcafetal'});
+  assert.equal(data.social_url, 'https://facebook.com/elcafetal');
+  assert.equal(data.instagram_url, 'https://www.instagram.com/elcafetal/');
+  assert.equal(data.tiktok_url, 'https://tiktok.com/@elcafetal');
+  assert.equal(parseBusiness(valid).data.instagram_url, null);
+  assert.match(parseBusiness({...valid, tiktokUrl: 'instagram.com/x'}).error, /TikTok/);
 });
 
 test('descarta ubicaciones fuera del Perú sin rechazar el registro', () => {
@@ -76,8 +93,10 @@ test('sin clave de pasarela el formulario queda deshabilitado', async () => {
 
 test('el listado público solo expone campos permitidos', () => {
   const row = sanitizeListing({id: 'x', name: 'Hostal', category: 'hospedaje', latitude: -11.2, longitude: -74.6,
-    phone: '987654321', social_url: 'javascript:alert(1)', contact_name: 'Ana', email: 'a@b.pe', featured: true});
+    phone: '987654321', social_url: 'javascript:alert(1)', instagram_url: 'https://www.instagram.com/x/', contact_name: 'Ana', email: 'a@b.pe', featured: true});
   assert.equal(row.socialUrl, null);
+  assert.equal(row.instagramUrl, 'https://www.instagram.com/x/');
+  assert.equal(row.tiktokUrl, null);
   assert.equal(row.contact_name, undefined);
   assert.equal(row.email, undefined);
   assert.equal(row.featured, true);

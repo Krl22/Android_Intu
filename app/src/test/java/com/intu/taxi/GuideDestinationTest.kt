@@ -3,6 +3,7 @@ package com.intu.taxi
 import com.intu.taxi.guide.GuideDestination
 import com.intu.taxi.push.AdminActivityMessage
 import com.intu.taxi.repositories.GuideBusiness
+import com.intu.taxi.repositories.socialLinks
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -47,6 +48,37 @@ class GuideDestinationTest {
         assertNull(GuideBusiness.farFromSatipoKm(-10.926, -74.876)) // Pichanaqui
         val lima = GuideBusiness.farFromSatipoKm(-12.142448, -76.991328)
         assertTrue("$lima", lima != null && lima in 270..280)
+    }
+
+    @Test fun adminContactFieldsFollowTheWebFormRules() {
+        assertEquals("https://facebook.com/negocio", GuideBusiness.cleanLink(" facebook.com/negocio "))
+        assertEquals("https://www.Facebook.com/share/1Ab/?x=1|2", GuideBusiness.cleanLink("HTTP://www.Facebook.com/share/1Ab/?x=1|2"))
+        assertEquals("", GuideBusiness.cleanLink("  "))
+        for (bad in listOf("facebook", "javascript:alert(1)", "https://user@evil.pe", "face book.com", "a.pe/" + "x".repeat(300)))
+            assertNull(bad, GuideBusiness.cleanLink(bad))
+        assertEquals("+51987654321", GuideBusiness.cleanPhone("+51 987-654-321"))
+        assertNull(GuideBusiness.cleanPhone("98765 o 123"))
+        assertNull(GuideBusiness.cleanPhone(""))
+        assertEquals("qa@example.pe", GuideBusiness.cleanEmail(" QA@Example.pe "))
+        assertEquals("", GuideBusiness.cleanEmail(""))
+        assertNull(GuideBusiness.cleanEmail("qa@example"))
+    }
+
+    @Test fun instagramAndTiktokFollowTheWebFormRules() {
+        assertEquals("https://www.instagram.com/el.cafetal/", GuideBusiness.cleanInstagram("@el.cafetal"))
+        assertEquals("https://www.tiktok.com/@elcafetal", GuideBusiness.cleanTiktok(" elcafetal "))
+        assertEquals("https://www.instagram.com/ElCafetal?igsh=a1", GuideBusiness.cleanInstagram("HTTP://WWW.Instagram.com/ElCafetal?igsh=a1"))
+        assertEquals("https://vm.tiktok.com/ZM1abc/", GuideBusiness.cleanTiktok("https://vm.tiktok.com/ZM1abc/"))
+        assertEquals("", GuideBusiness.cleanInstagram(" "))
+        for (bad in listOf("facebook.com/x", "instagram.com", "https://instagram.com/", "https://instagram.com.evil.pe/x",
+            "https://evilinstagram.com/x", "https://u@instagram.com/x", "el cafetal", "javascript:alert(1)", "tiktok.com/@x"))
+            assertNull(bad, GuideBusiness.cleanInstagram(bad))
+    }
+
+    @Test fun linksAreNamedByTheirNetwork() {
+        assertEquals(listOf("Facebook", "Instagram", "TikTok"), socialLinks("https://m.facebook.com/x", "https://www.instagram.com/x/", "https://vm.tiktok.com/x").map { it.label })
+        assertEquals(listOf("Instagram"), socialLinks("https://instagram.com/x", "https://instagram.com/x", "").map { it.label })
+        assertEquals(listOf("Web"), socialLinks("https://facebook.com.evil.pe/x", "javascript:alert(1)").map { it.label })
     }
 
     @Test fun whatsappAddsPeruPrefixToLocalMobiles() {

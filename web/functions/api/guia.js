@@ -22,11 +22,11 @@ export function sanitizeListing(row) {
   const lat = row.latitude, lng = row.longitude;
   if (typeof row.id !== 'string' || typeof row.name !== 'string' || !Number.isFinite(lat) || !Number.isFinite(lng)) return null;
   const phone = typeof row.phone === 'string' && /^\+?[0-9]{6,15}$/.test(row.phone) ? row.phone : null;
-  const social = typeof row.social_url === 'string' && row.social_url.startsWith('https://') ? row.social_url.slice(0, 300) : null;
+  const link = value => typeof value === 'string' && value.startsWith('https://') && value.length <= 300 ? value : null;
   return {
     id: row.id, name: text(row.name, 120), category: text(row.category, 20), description: text(row.description, 500),
     address: text(row.address, 240), locality: text(row.locality, 80), latitude: lat, longitude: lng,
-    phone, socialUrl: social, featured: row.featured === true,
+    phone, socialUrl: link(row.social_url), instagramUrl: link(row.instagram_url), tiktokUrl: link(row.tiktok_url), featured: row.featured === true,
   };
 }
 

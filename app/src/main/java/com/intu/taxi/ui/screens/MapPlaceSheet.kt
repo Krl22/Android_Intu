@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -75,12 +76,20 @@ internal fun MapPlaceSheet(place: MapPlace, actionLabel: String, actionEnabled: 
                 if (place.address.isNotBlank()) Text(place.address, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                 if (place.description.isNotBlank()) Text(place.description, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
             }
+            // Una sola red cabe junto al botón principal; con varias, cada una lleva su nombre en su propia fila.
+            if (place.links.size > 1) Row(Modifier.padding(top = 12.dp).horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                place.links.forEach { link ->
+                    AssistChip({ onOpen(link.url) }, label = { Text(link.label, maxLines = 1) },
+                        leadingIcon = { Icon(Icons.Outlined.Link, null, Modifier.size(AssistChipDefaults.IconSize)) })
+                }
+            }
             Row(Modifier.fillMaxWidth().padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Button(onAction, Modifier.weight(1f).heightIn(min = 50.dp), enabled = actionEnabled) {
                     Text(actionLabel, style = MaterialTheme.typography.titleMedium, maxLines = 1)
                 }
                 if (place.phone.isNotBlank()) ContactButton(Icons.Outlined.Call, "Llamar", dark) { onOpen("tel:${place.phone}") }
-                if (place.socialUrl.isNotBlank()) ContactButton(Icons.Outlined.Link, "Ver redes", dark) { onOpen(place.socialUrl) }
+                place.links.singleOrNull()?.let { link -> ContactButton(Icons.Outlined.Link, "Ver ${link.label}", dark) { onOpen(link.url) } }
             }
         }
     }

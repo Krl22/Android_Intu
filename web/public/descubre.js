@@ -56,6 +56,16 @@
     }
   }
 
+  /** Una entrada por red. El nombre sale del enlace: antes en la primera casilla también se ponía Instagram. */
+  function socialLinks(b) {
+    const label = url => {
+      const host = (() => { try { return new URL(url).hostname; } catch { return ''; } })();
+      return /(^|\.)(facebook\.com|fb\.(com|me|watch))$/.test(host) ? 'Facebook' : /(^|\.)instagram\.com$/.test(host) ? 'Instagram'
+        : /(^|\.)tiktok\.com$/.test(host) ? 'TikTok' : 'Web';
+    };
+    return [...new Set([b.socialUrl, b.instagramUrl, b.tiktokUrl].filter(Boolean))].map(url => [label(url), url]);
+  }
+
   function card(b) {
     const node = template.content.firstElementChild.cloneNode(true);
     if (b.featured) { node.classList.add('featured'); node.querySelector('[data-featured]').hidden = false; }
@@ -75,13 +85,13 @@
         '?text=' + encodeURIComponent('Hola, los vi en Descubre Satipo de Intu.');
       wa.hidden = false;
     }
-    if (b.socialUrl) {
-      const social = node.querySelector('[data-social]');
-      social.href = b.socialUrl;
-      const host = (() => { try { return new URL(b.socialUrl).hostname; } catch { return ''; } })();
-      social.textContent = /facebook|fb\./.test(host) ? 'Facebook' : /instagram/.test(host) ? 'Instagram' : 'Web';
-      social.hidden = false;
-    }
+    const social = node.querySelector('[data-social]');
+    social.replaceWith(...socialLinks(b).map(([label, url]) => {
+      const link = social.cloneNode(true);
+      link.href = url; link.textContent = label; link.hidden = false;
+      link.setAttribute('aria-label', label + ' de ' + b.name);
+      return link;
+    }));
     return node;
   }
 

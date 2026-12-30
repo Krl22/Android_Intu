@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -23,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -80,7 +82,7 @@ fun AdminGuideTab(reloadKey: Int) {
     }
     fun perform(id: String, done: String?, action: suspend () -> Unit) {
         if (busyId != null) return
-        busyId = id
+        busyId = id; error = null
         scope.launch {
             try {
                 action(); revision++
@@ -106,8 +108,8 @@ internal fun AdminGuideContent(
     var deleting by remember { mutableStateOf<GuideBusiness?>(null) }
     val context = LocalContext.current
     editing?.let { business ->
-        GuideBusinessEditor(business, onDismiss = { editing = null },
-            onSave = { patch -> editing = null; onPatch(business.id, patch, "Cambios guardados") })
+        GuideBusinessEditor(business, busy = busyId != null, failure = error, onDismiss = { editing = null },
+            onSave = { patch -> onPatch(business.id, patch, "Cambios guardados") })
     }
     deleting?.let { business ->
         AlertDialog(onDismissRequest = { deleting = null },
@@ -174,7 +176,7 @@ private fun GuideBusinessCard(
             Text("Contacto: ${business.contactName} · ${business.phone}" +
                 if (business.showPhone) " (visible en la guía)" else " (privado)", style = MaterialTheme.typography.bodySmall)
             if (business.email.isNotBlank()) Text(business.email, style = MaterialTheme.typography.bodySmall)
-            if (business.socialUrl.isNotBlank()) Text(business.socialUrl, style = MaterialTheme.typography.bodySmall, color = colors.primary)
+            business.links.forEach { Text(it.url, style = MaterialTheme.typography.bodySmall, color = colors.primary) }
             Text("Registrado: ${formatLima(business.createdAt)}", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
             if (business.adminNote.isNotBlank()) Text("Nota: ${business.adminNote}", style = MaterialTheme.typography.bodySmall)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -182,7 +184,7 @@ private fun GuideBusinessCard(
                     Uri.encode("Hola ${business.contactName}, te escribo de Intu por tu registro en Descubre Satipo.")) }) { Text("WhatsApp") }
                 TextButton({ onOpen("tel:${business.phone}") }) { Text("Llamar") }
                 if (business.hasPoint) TextButton({ onOpen("geo:${business.latitude},${business.longitude}?q=${business.latitude},${business.longitude}(${Uri.encode(business.name)})") }) { Text("Ver en mapa") }
-                if (business.socialUrl.startsWith("https://")) TextButton({ onOpen(business.socialUrl) }) { Text("Redes") }
+                business.links.forEach { link -> TextButton({ onOpen(link.url) }) { Text(link.label) } }
             }
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onEdit, enabled = enabled) { Text("Editar") }
@@ -208,19 +210,33 @@ private fun GuideBusinessCard(
 }
 
 @Composable
-private fun GuideBusinessEditor(business: GuideBusiness, onDismiss: () -> Unit, onSave: (JSONObject) -> Unit) {
+private fun GuideBusinessEditor(business: GuideBusiness, busy: Boolean, failure: String?, onDismiss: () -> Unit, onSave: (JSONObject) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var name by remember { mutableStateOf(business.name) }
     var category by remember { mutableStateOf(business.category) }
     var description by remember { mutableStateOf(business.description) }
     var address by remember { mutableStateOf(business.address) }
-    var point by remember { mutableStateOf(if (business.hasPoint) "${business.latitude}, ${business.longitude}" else "") }
+    val savedPoint = if (business.hasPoint) "${business.latitude}, ${business.longitude}" else ""
+    var point by remember { mutableStateOf(savedPoint) }
+    var locality by remember { mutableStateOf(business.locality) }
+    var link by remember { mutableStateOf(business.socialUrl) }
+    var instagram by remember { mutableStateOf(business.instagramUrl) }
+    var tiktok by remember { mutableStateOf(business.tiktokUrl) }
+    var contactName by remember { mutableStateOf(business.contactName) }
+    var phone by remember { mutableStateOf(business.phone) }
+    var email by remember { mutableStateOf(business.email) }
+    var interest by remember { mutableStateOf(business.interest) }
     var showPhone by remember { mutableStateOf(business.showPhone) }
     var note by remember { mutableStateOf(business.adminNote) }
     var locating by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
     var picking by remember { mutableStateOf(false) }
+    var submitted by remember { mutableStateOf(false) }
+    // Se cierra recién cuando el servidor guardó: si falla la señal, lo escrito sigue aquí para reintentar.
+    LaunchedEffect(submitted, busy) {
+        if (submitted && !busy) { submitted = false; if (failure == null) onDismiss() else problem = failure }
+    }
     val typedPoint = GuideBusiness.parsePoint(point)
     val farKm = typedPoint?.let { (lat, lng) -> GuideBusiness.farFromSatipoKm(lat, lng) }
     if (picking) {
@@ -233,55 +249,117 @@ private fun GuideBusinessEditor(business: GuideBusiness, onDismiss: () -> Unit, 
             loadingMessage = "Cargando mapa… Si no aparece, vuelve y pega las coordenadas.")
         return
     }
-    AlertDialog(onDismissRequest = onDismiss,
+    fun save() {
+        val parsed = if (point.isBlank()) null else GuideBusiness.parsePoint(point)
+        val cleanPhone = GuideBusiness.cleanPhone(phone)
+        val cleanEmail = GuideBusiness.cleanEmail(email)
+        val cleanLink = GuideBusiness.cleanLink(link)
+        val cleanInstagram = GuideBusiness.cleanInstagram(instagram)
+        val cleanTiktok = GuideBusiness.cleanTiktok(tiktok)
+        // Un dato antiguo que nadie tocó no impide corregir los demás.
+        problem = when {
+            name.trim().length < 2 -> "Escribe el nombre del comercio."
+            point.isNotBlank() && parsed == null -> "Escribe la ubicación como «-11.2541, -74.6382», dentro del Perú."
+            point.isBlank() && business.status == "published" -> "Un comercio publicado necesita ubicación. Quítalo de la guía primero."
+            link != business.socialUrl && cleanLink == null -> "El enlace no es válido. Ejemplo: facebook.com/negocio. También puedes dejarlo vacío."
+            instagram != business.instagramUrl && cleanInstagram == null -> "Revisa el Instagram: escribe @negocio o el enlace del perfil. También puedes dejarlo vacío."
+            tiktok != business.tiktokUrl && cleanTiktok == null -> "Revisa el TikTok: escribe @negocio o el enlace del perfil. También puedes dejarlo vacío."
+            contactName.trim().length < 2 -> "Escribe el nombre de la persona de contacto."
+            phone != business.phone && cleanPhone == null -> "Escribe un teléfono válido, solo con números."
+            email != business.email && cleanEmail == null -> "El correo no es válido. También puedes dejarlo vacío."
+            else -> null
+        }
+        if (problem != null) return
+        // Solo viaja lo que cambió: así no se pisa lo que otro administrador corrigió al mismo tiempo.
+        val patch = JSONObject()
+        fun put(key: String, before: String, after: String) { if (after != before) patch.put(key, after) }
+        put("name", business.name, name.trim()); put("category", business.category, category)
+        put("description", business.description, description.trim()); put("address", business.address, address.trim())
+        put("locality", business.locality, locality); put("contact_name", business.contactName, contactName.trim())
+        put("interest", business.interest, interest); put("admin_note", business.adminNote, note.trim())
+        if (link != business.socialUrl) put("social_url", business.socialUrl, cleanLink.orEmpty())
+        if (instagram != business.instagramUrl) put("instagram_url", business.instagramUrl, cleanInstagram.orEmpty())
+        if (tiktok != business.tiktokUrl) put("tiktok_url", business.tiktokUrl, cleanTiktok.orEmpty())
+        if (phone != business.phone) put("phone", business.phone, cleanPhone.orEmpty())
+        if (email != business.email) put("email", business.email, cleanEmail.orEmpty())
+        if (showPhone != business.showPhone) patch.put("show_phone", showPhone)
+        if (point != savedPoint) patch.put("latitude", parsed?.first ?: JSONObject.NULL).put("longitude", parsed?.second ?: JSONObject.NULL)
+        if (patch.length() == 0) onDismiss() else { submitted = true; onSave(patch) }
+    }
+    // Tocar fuera no cierra: son muchos datos para perderlos por un roce.
+    // La ventana sube con el teclado para que Guardar y los avisos no queden tapados.
+    AlertDialog(onDismissRequest = onDismiss, modifier = Modifier.imePadding().testTag("guide-editor"),
+        properties = DialogProperties(dismissOnClickOutside = false, decorFitsSystemWindows = false),
         title = { Text("Editar comercio") },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(name, { name = it.take(120) }, label = { Text("Nombre") }, singleLine = true)
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    GuideBusiness.CATEGORY_LABELS.forEach { (key, label) ->
-                        FilterChip(category == key, onClick = { category = key }, label = { Text(label) })
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    EditorSection("Lo que se ve en la guía")
+                    OutlinedTextField(name, { name = it.take(120) }, label = { Text("Nombre") }, singleLine = true)
+                    ChoiceChips(GuideBusiness.CATEGORY_LABELS, category) { category = it }
+                    OutlinedTextField(description, { description = it.take(500) }, label = { Text("Descripción") }, minLines = 2)
+                    OutlinedTextField(link, { link = it.take(300); problem = null }, label = { Text("Facebook o página web") },
+                        modifier = Modifier.testTag("guide-edit-link"), singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
+                    OutlinedTextField(instagram, { instagram = it.take(300); problem = null }, label = { Text("Instagram") },
+                        placeholder = { Text("@negocio") }, modifier = Modifier.testTag("guide-edit-instagram"), singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
+                    OutlinedTextField(tiktok, { tiktok = it.take(300); problem = null }, label = { Text("TikTok") },
+                        placeholder = { Text("@negocio") }, modifier = Modifier.testTag("guide-edit-tiktok"), singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
+                    Text("Distrito", style = MaterialTheme.typography.bodyMedium)
+                    ChoiceChips((GuideBusiness.LOCALITIES + business.locality).filter(String::isNotBlank).distinct().associateWith { it }, locality) { locality = it }
+                    OutlinedTextField(address, { address = it.take(240) }, label = { Text("Dirección o referencia") })
+                    OutlinedTextField(point, { point = it; problem = null }, label = { Text("Ubicación (latitud, longitud)") },
+                        supportingText = { Text("Elige el local en el mapa o pega las coordenadas de Google Maps. Usa tu ubicación solo si estás en el negocio.") },
+                        singleLine = true)
+                    farKm?.let { FarPointWarning(it) }
+                    Button({ picking = true }, enabled = !locating) { Text("Elegir en el mapa") }
+                    OutlinedButton(enabled = !locating, onClick = {
+                        locating = true; problem = null
+                        scope.launch {
+                            val location = currentDeviceLocation(context)
+                            locating = false
+                            if (location == null) problem = "No se pudo obtener tu ubicación. Revisa el permiso y el GPS."
+                            else point = pointText(location.latitude, location.longitude)
+                        }
+                    }) { Text(if (locating) "Buscando ubicación…" else "Usar mi ubicación actual") }
+                    EditorSection("Contacto")
+                    OutlinedTextField(contactName, { contactName = it.take(120); problem = null }, label = { Text("Persona de contacto") }, singleLine = true)
+                    OutlinedTextField(phone, { phone = it.take(24); problem = null }, label = { Text("Teléfono o WhatsApp") },
+                        modifier = Modifier.testTag("guide-edit-phone"), singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Switch(showPhone, { showPhone = it })
+                        Spacer(Modifier.width(8.dp))
+                        Text("Mostrar el teléfono en la guía", style = MaterialTheme.typography.bodyMedium)
                     }
+                    OutlinedTextField(email, { email = it.take(254); problem = null }, label = { Text("Correo (opcional)") },
+                        modifier = Modifier.testTag("guide-edit-email"), singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email))
+                    EditorSection("Solo para administradores")
+                    ChoiceChips(GuideBusiness.INTEREST_LABELS, interest) { interest = it }
+                    OutlinedTextField(note, { note = it.take(500) }, label = { Text("Nota interna (precio acordado, etc.)") }, minLines = 2)
                 }
-                OutlinedTextField(description, { description = it.take(500) }, label = { Text("Descripción") }, minLines = 2)
-                OutlinedTextField(address, { address = it.take(240) }, label = { Text("Dirección o referencia") })
-                OutlinedTextField(point, { point = it; problem = null }, label = { Text("Ubicación (latitud, longitud)") },
-                    supportingText = { Text("Elige el local en el mapa o pega las coordenadas de Google Maps. Usa tu ubicación solo si estás en el negocio.") },
-                    singleLine = true)
-                farKm?.let { FarPointWarning(it) }
-                Button({ picking = true }, enabled = !locating) { Text("Elegir en el mapa") }
-                OutlinedButton(enabled = !locating, onClick = {
-                    locating = true; problem = null
-                    scope.launch {
-                        val location = currentDeviceLocation(context)
-                        locating = false
-                        if (location == null) problem = "No se pudo obtener tu ubicación. Revisa el permiso y el GPS."
-                        else point = pointText(location.latitude, location.longitude)
-                    }
-                }) { Text(if (locating) "Buscando ubicación…" else "Usar mi ubicación actual") }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Switch(showPhone, { showPhone = it })
-                    Spacer(Modifier.width(8.dp))
-                    Text("Mostrar el teléfono en la guía", style = MaterialTheme.typography.bodyMedium)
-                }
-                OutlinedTextField(note, { note = it.take(500) }, label = { Text("Nota interna (precio acordado, etc.)") }, minLines = 2)
-                problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                // Fuera del desplazamiento: el aviso se ve aunque el campo esté más arriba.
+                problem?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("guide-edit-problem")) }
             }
         },
-        confirmButton = {
-            TextButton(onClick = {
-                val parsed = if (point.isBlank()) null else GuideBusiness.parsePoint(point)
-                when {
-                    name.trim().length < 2 -> problem = "Escribe el nombre del comercio."
-                    point.isNotBlank() && parsed == null -> problem = "Escribe la ubicación como «-11.2541, -74.6382», dentro del Perú."
-                    point.isBlank() && business.status == "published" -> problem = "Un comercio publicado necesita ubicación. Quítalo de la guía primero."
-                    else -> onSave(JSONObject().put("name", name.trim()).put("category", category).put("description", description.trim())
-                        .put("address", address.trim()).put("show_phone", showPhone).put("admin_note", note.trim())
-                        .put("latitude", parsed?.first ?: JSONObject.NULL).put("longitude", parsed?.second ?: JSONObject.NULL))
-                }
-            }) { Text("Guardar") }
-        },
-        dismissButton = { TextButton(onDismiss) { Text("Cancelar") } })
+        confirmButton = { TextButton(::save, enabled = !busy) { Text(if (submitted) "Guardando…" else "Guardar") } },
+        dismissButton = { TextButton(onDismiss, enabled = !submitted) { Text("Cancelar") } })
+}
+
+@Composable
+private fun EditorSection(title: String) {
+    Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold,
+        color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 6.dp))
+}
+
+@Composable
+private fun ChoiceChips(options: Map<String, String>, selected: String, onSelect: (String) -> Unit) {
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        options.forEach { (key, label) -> FilterChip(selected == key, onClick = { onSelect(key) }, label = { Text(label) }) }
+    }
 }
 
 @Composable

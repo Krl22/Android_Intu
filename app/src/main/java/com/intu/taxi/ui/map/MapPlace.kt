@@ -5,6 +5,8 @@ import com.intu.taxi.data.categoryLabel
 import com.intu.taxi.data.normalizedPlaceText
 import com.intu.taxi.repositories.GuideBusiness
 import com.intu.taxi.repositories.GuideListing
+import com.intu.taxi.repositories.SocialLink
+import com.intu.taxi.repositories.socialLinks
 import com.mapbox.geojson.Point
 
 /** Tipo de ícono y de color. El código viaja en la capa del mapa. */
@@ -41,7 +43,7 @@ data class MapPlace(
     val address: String,
     val description: String,
     val phone: String,
-    val socialUrl: String,
+    val links: List<SocialLink>,
     val latitude: Double,
     val longitude: Double,
 ) {
@@ -53,13 +55,13 @@ fun mapPlaces(listings: List<GuideListing>, catalog: List<CatalogPlace>): List<M
     val guide = listings.map {
         MapPlace("guide:${it.id}", it.name, MapPlaceKind.ofGuide(it.category), fromGuide = true, featured = it.featured,
             categoryLabel = GuideBusiness.CATEGORY_LABELS[it.category] ?: "Comercio", locality = it.locality, address = it.address,
-            description = it.description, phone = it.phone, socialUrl = it.socialUrl, latitude = it.latitude, longitude = it.longitude)
+            description = it.description, phone = it.phone, links = socialLinks(it.socialUrl, it.instagramUrl, it.tiktokUrl), latitude = it.latitude, longitude = it.longitude)
     }
     val guideNames = guide.groupBy { normalizedPlaceText(it.name) }
     val places = catalog.filter { it.status == "published" && it.pickupVerified }.map {
         MapPlace("place:${it.id}", it.name, MapPlaceKind.ofCatalog(it.category), fromGuide = false, featured = false,
             categoryLabel = categoryLabel(it.category), locality = it.locality, address = it.address,
-            description = "", phone = "", socialUrl = "", latitude = it.latitude, longitude = it.longitude)
+            description = "", phone = "", links = emptyList(), latitude = it.latitude, longitude = it.longitude)
     }.filter { place ->
         guideNames[normalizedPlaceText(place.name)].orEmpty().none { TripMap.metersBetween(it.point, place.point) < 60.0 }
     }
