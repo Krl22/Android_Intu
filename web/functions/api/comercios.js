@@ -10,6 +10,25 @@ export const INTERESTS = ['destacado', 'gratis', 'info'];
 const EMAIL = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/;
 const clean = (value, max) => typeof value === 'string' ? value.replace(/[\u0000-\u001f\u007f\s]+/g, ' ').trim().slice(0, max) : '';
 
+const NETWORKS = {
+  instagram: {host: 'instagram.com', handle: /^@?([a-z0-9._]{1,30})$/i, url: user => `https://www.instagram.com/${user}/`},
+  tiktok: {host: 'tiktok.com', handle: /^@?([a-z0-9._]{2,24})$/i, url: user => `https://www.tiktok.com/@${user}`},
+};
+/** Acepta «@negocio» o el enlace de esa red. Devuelve '' si está vacío y null si no es válido. */
+export function networkLink(value, network) {
+  const {host, handle, url} = NETWORKS[network];
+  const typed = clean(value, 301);
+  if (!typed) return '';
+  const user = handle.exec(typed)?.[1];
+  if (user && (typed.startsWith('@') || !/\.com$/i.test(user))) return url(user);
+  try {
+    const link = new URL('https://' + typed.replace(/^https?:\/\//i, ''));
+    const known = link.hostname === host || link.hostname.endsWith('.' + host);
+    if (!known || link.username || link.password || link.port || link.pathname === '/' || link.href.length > 300) return null;
+    return link.href;
+  } catch { return null; }
+}
+
 /** Normaliza y valida el formulario. Devuelve {data} o {error}. */
 export function parseBusiness(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return {error: 'Formulario no válido.'};
@@ -27,15 +46,20 @@ export function parseBusiness(input) {
   if (email && (email.length > 254 || !EMAIL.test(email))) return {error: 'El correo no es válido. Puedes dejarlo vacío.'};
   if (social) {
     try { const url = new URL(social); if (url.protocol !== 'https:' || !url.hostname.includes('.') || url.username || url.password) throw 0; social = url.href; }
-    catch { return {error: 'El enlace de Facebook, Instagram o web no es válido. Puedes dejarlo vacío.'}; }
+    catch { return {error: 'El enlace de Facebook o página web no es válido. Puedes dejarlo vacío.'}; }
     if (social.length > 300) return {error: 'El enlace es demasiado largo.'};
   }
+  const instagram = networkLink(input.instagramUrl, 'instagram');
+  if (instagram === null) return {error: 'Revisa el Instagram: escribe @tunegocio o el enlace de tu perfil. Puedes dejarlo vacío.'};
+  const tiktok = networkLink(input.tiktokUrl, 'tiktok');
+  if (tiktok === null) return {error: 'Revisa el TikTok: escribe @tunegocio o el enlace de tu perfil. Puedes dejarlo vacío.'};
   if (!INTERESTS.includes(input.interest)) return {error: 'Elige cómo te gustaría aparecer.'};
   if (input.consent !== true) return {error: 'Acepta que Intu te contacte y publique los datos del negocio.'};
   const data = {
     name, category: input.category, description: clean(input.description, 500), address: clean(input.address, 240),
     locality: clean(input.locality, 80) || 'Satipo', contact_name: contactName, phone, show_phone: input.showPhone === true,
-    email: email || null, social_url: social || null, interest: input.interest, consent: true,
+    email: email || null, social_url: social || null,
+    instagram_url: instagram || null, tiktok_url: tiktok || null, interest: input.interest, consent: true,
   };
   const lat = input.latitude, lng = input.longitude;
   if (typeof lat === 'number' && typeof lng === 'number' && Number.isFinite(lat) && Number.isFinite(lng) &&

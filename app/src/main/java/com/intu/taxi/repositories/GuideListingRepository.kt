@@ -23,6 +23,8 @@ data class GuideListing(
     val phone: String,
     val socialUrl: String,
     val featured: Boolean,
+    val instagramUrl: String = "",
+    val tiktokUrl: String = "",
 ) {
     companion object {
         /** Devuelve null si falta lo mínimo para dibujarlo; una fila mala no esconde a las demás. */
@@ -32,11 +34,12 @@ data class GuideListing(
             val id = row.str("id")
             val name = row.str("name")
             if (id.isBlank() || name.isBlank() || !validPlaceCoordinates(latitude, longitude)) return null
+            fun link(key: String) = row.str(key).takeIf { it.startsWith("https://") }.orEmpty()
             return GuideListing(id, name, row.str("category", "otro"), row.str("description"), row.str("address"),
                 row.str("locality"), latitude, longitude,
                 phone = row.str("phone").takeIf { it.matches(Regex("\\+?[0-9]{6,15}")) }.orEmpty(),
-                socialUrl = row.str("social_url").takeIf { it.startsWith("https://") }.orEmpty(),
-                featured = row.optBoolean("featured"))
+                socialUrl = link("social_url"), featured = row.optBoolean("featured"),
+                instagramUrl = link("instagram_url"), tiktokUrl = link("tiktok_url"))
         }
 
         fun parseAll(rows: JSONArray?): List<GuideListing> =

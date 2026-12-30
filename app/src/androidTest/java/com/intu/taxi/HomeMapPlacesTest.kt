@@ -38,6 +38,7 @@ class HomeMapPlacesTest {
         GuideListing(id, name, category, "Desayunos, jugos y café de la zona. Atendemos todos los días con mesas al aire libre y reparto dentro de la ciudad.",
             "Jr. Ejemplo 100, a media cuadra de la plaza", "Satipo", lat, lng, "999888777", "https://example.test/$id", featured)
     private val target = listing("cafe", "Café de Prueba", "restaurante", -11.2514, -74.6374, featured = true)
+        .copy(instagramUrl = "https://www.instagram.com/cafe/", tiktokUrl = "https://www.tiktok.com/@cafe")
     private val listings = listOf(target, listing("hostal", "Hostal Ficticio", "hospedaje", -11.2530, -74.6391),
         listing("tienda", "Bodega Demo", "tienda", -11.2512, -74.6394), listing("tour", "Tours Ejemplo", "turismo", -11.2531, -74.6372))
 
@@ -73,7 +74,7 @@ class HomeMapPlacesTest {
         compose.onAllNodesWithText("Café de Prueba").assertCountEquals(2)
         compose.onNodeWithText("Destacado").assertIsDisplayed()
         compose.onNodeWithContentDescription("Llamar").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Ver redes").assertIsDisplayed()
+        for (network in listOf("Web", "Instagram", "TikTok")) compose.onNodeWithText(network).assertIsDisplayed()
         compose.onNodeWithTag("home-destination-pin").assertDoesNotExist()
         val centered = compose.runOnIdle { map.pointUnderCenterPin()!! }
         assertTrue(TripMap.metersBetween(centered, Point.fromLngLat(target.longitude, target.latitude)) < 2.0)
@@ -84,6 +85,7 @@ class HomeMapPlacesTest {
         compose.waitUntil(5_000) { compose.onAllNodesWithText("Hostal Ficticio").fetchSemanticsNodes().isNotEmpty() }
         SystemClock.sleep(900)
         compose.onNodeWithText("Destacado").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Ver Web").assertIsDisplayed()
 
         // Deslizar hacia abajo cierra la ficha y el pin vuelve.
         compose.onNode(hasText("Hostal Ficticio") and hasAnyAncestor(hasTestTag("map-place-sheet"))).performTouchInput { swipeDown(startY = centerY, endY = centerY + 700f) }

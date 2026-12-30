@@ -93,6 +93,8 @@ Pruebas del endpoint: `node --test web/test/testers.test.mjs`.
 - Administración: app → Admin → **Guía**. Muestra cada registro con contacto (WhatsApp, llamar), permite editar,
   fijar la ubicación (pegando la de Google Maps o con el GPS estando en el negocio), publicar, destacar, archivar
   o eliminar los datos. Publicar exige ubicación. Cada registro nuevo envía un aviso a los administradores.
+- Redes: `social_url` es «Facebook o página web»; Instagram y TikTok van en `instagram_url` y `tiktok_url`
+  (`20261230020000_guide_instagram_tiktok.sql`, que se aplica **antes** de desplegar la web o ya no se guardarían).
 - Base de datos: `supabase/migrations/20261108150000_guide_businesses.sql`; prueba con rollback en
   `supabase/tests/guide_businesses.sql`. Pruebas del endpoint: `node --test web/test/comercios.test.mjs`.
 
